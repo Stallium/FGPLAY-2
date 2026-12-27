@@ -1,0 +1,69 @@
+name: Lint
+
+on:
+  pull_request:
+  push:
+    branches: [dev]
+
+jobs:
+  ruby:
+    name: Ruby (rubocop)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: false
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+          # bundler-cache reads Gemfile.lock and caches gem installs
+          # across runs. Saves ~15s after first run.
+          bundler-cache: true
+
+      - name: rubocop
+        run: bundle exec rubocop --format github
+
+      - name: Mobile compatibility contracts
+        run: |
+          ruby tools/test_save_fs.rb
+          ruby tools/test_pokemon_native_tilemap.rb
+          ruby tools/test_realidea_warning_policy.rb
+          ruby tools/test_realidea_legacy_proc_return.rb
+          ruby tools/test_mobile_text_input.rb
+          c++ -std=c++11 -Wall -Wextra -Werror -pedantic -I. \
+            tools/test_realidea_graphics_directory_probe.cpp \
+            -o /tmp/test_realidea_graphics_directory_probe
+          /tmp/test_realidea_graphics_directory_probe
+          c++ -std=c++11 -Wall -Wextra -Werror -pedantic -I. \
+            tools/test_realidea_audio_utilities.cpp \
+            -o /tmp/test_realidea_audio_utilities
+          /tmp/test_realidea_audio_utilities
+          c++ -std=c++11 -Wall -Wextra -Werror -pedantic -I. \
+            tools/test_realidea_optional_attribute_rescue.cpp \
+            -o /tmp/test_realidea_optional_attribute_rescue
+          /tmp/test_realidea_optional_attribute_rescue
+
+  markdown:
+    name: Markdown (markdownlint)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: false
+
+      - uses: oven-sh/setup-bun@v2
+
+      - name: Install markdownlint-cli
+        run: bun install --frozen-lockfile
+
+      - name: markdownlint
+        run: |
+          # Drive markdownlint from git ls-files but exclude
+          # vendored upstream READMEs (theoraplay/, etc.) that we
+          # don't own and don't want to reformat.
+          FILES=$(git ls-files '*.md' \
+            ':!:src/theoraplay/')
+          if [ -n "$FILES" ]; then
+            echo "$FILES" | xargs bun x markdownlint -c .markdownlint.json
+          fi
