@@ -1,0 +1,142 @@
+--- a/strftime.c
++++ b/strftime.c
+@@ -26,32 +26,15 @@
+ */
+ #endif
+ 
+-#include "xlocale_private.h"
+-
+-#include "namespace.h"
+-#include "private.h"
+-
+-#if defined(LIBC_SCCS) && !defined(lint)
+-static const char	sccsid[] = "@(#)strftime.c	5.4 (Berkeley) 3/14/89";
+-#endif /* LIBC_SCCS and not lint */
+-#include <sys/cdefs.h>
+-__FBSDID("$FreeBSD: src/lib/libc/stdtime/strftime.c,v 1.44 2009/06/09 09:02:58 delphij Exp $");
+-
+-#include "tzfile.h"
+-#include <time.h>
+-#include <fcntl.h>
+-#include <sys/stat.h>
+-#include "un-namespace.h"
+-#include "timelocal.h"
+-
++#include "../../session-time-format-internal.h"
+ #if !BUILDING_VARIANT
+ static char *	_add(const char *, char *, const char *);
+-static char *	_conv(int, const char *, char *, const char *, locale_t);
+-static char *	_yconv(int, int, int, int, char *, const char *, locale_t);
++static char *	_conv(int, const char *, char *, const char *, struct FormatterCall *);
++static char *	_yconv(int, int, int, int, char *, const char *, struct FormatterCall *);
+ #endif
+ #define	_fmt	_st_fmt
+-__private_extern__ char *	_fmt(const char *, const struct tm *, char *, const char *,
+-			int *, struct lc_time_T *, locale_t);
++static char *	_fmt(const char *, const struct tm *, char *, const char *,
++			int *, struct lc_time_T *, struct FormatterCall *);
+ 
+ extern char *	tzname[];
+ extern long __darwin_altzone;		/* DST timezone offset */
+@@ -97,16 +80,14 @@
+ #define ALTZONE
+ 
+ size_t
+-strftime_l(char * __restrict s, size_t maxsize, const char * __restrict format,
+-    const struct tm * __restrict t, locale_t loc)
++rpgmr_darwin_strftime(char * __restrict s, size_t maxsize, const char * __restrict format,
++    const struct tm * __restrict t, struct FormatterCall *loc)
+ {
+ 	char *	p;
+ 	int	warn;
+ 
+-	NORMALIZE_LOCALE(loc);
+-	tzset();
+ 	warn = IN_NONE;
+-	p = _fmt(((format == NULL) ? "%c" : format), t, s, s + maxsize, &warn, __get_current_time_locale(loc), loc);
++	p = _fmt(((format == NULL) ? "%c" : format), t, s, s + maxsize, &warn, loc->time, loc);
+ #ifndef NO_RUN_TIME_WARNINGS_ABOUT_YEAR_2000_PROBLEMS_THANK_YOU
+ 	if (warn != IN_NONE && getenv(YEAR_2000_NAME) != NULL) {
+ 		(void) fputs("\n", stderr);
+@@ -129,17 +110,10 @@
+ 	return p - s;
+ }
+ 
+-size_t
+-strftime(char * __restrict s, size_t maxsize, const char * __restrict format,
+-    const struct tm * __restrict t)
+-{
+-	return strftime_l(s, maxsize, format, t, __current_locale());
+-}
+-
+ #ifndef BUILDING_VARIANT
+-__private_extern__ char *
++static char *
+ _fmt(const char *format, const struct tm * const t, char *pt,
+-    const char * const ptlim, int *warnp, struct lc_time_T *tptr, locale_t loc)
++    const char * const ptlim, int *warnp, struct lc_time_T *tptr, struct FormatterCall *loc)
+ {
+ 	int Ealternative, Oalternative, PadIndex;
+ 
+@@ -322,11 +296,11 @@
+ 					time_t		mkt;
+ 
+ 					tm = *t;
+-					mkt = mktime(&tm);
++					mkt = rpgmr_time_zone_mktime(loc->zone, loc->zoneName, &tm);
+ 					if (TYPE_SIGNED(time_t))
+-						(void) sprintf_l(buf, loc, "%ld",
++						(void) snprintf_l(buf, sizeof(buf), loc->locale, "%ld",
+ 							(long) mkt);
+-					else	(void) sprintf_l(buf, loc, "%lu",
++					else	(void) snprintf_l(buf, sizeof(buf), loc->locale, "%lu",
+ 							(unsigned long) mkt);
+ 					pt = _add(buf, pt, ptlim);
+ 				}
+@@ -489,7 +463,7 @@
+ 				else
+ #endif /* defined TM_ZONE */
+ 				if (t->tm_isdst >= 0)
+-					pt = _add(tzname[t->tm_isdst != 0],
++					pt = _add(formatZoneName(loc, t),
+ 						pt, ptlim);
+ 				/*
+ 				** C99 says that %Z must be replaced by the
+@@ -499,12 +473,12 @@
+ 				continue;
+ 			case 'z':
+ 				{
+-				int		diff;
++				long long	diff;
+ 				char const *	sign;
+ 
+ 				if (t->tm_isdst < 0)
+ 					continue;
+-#if defined(TM_GMTOFF) && !__DARWIN_UNIX03
++#if defined(TM_GMTOFF)
+ 				diff = t->TM_GMTOFF;
+ #else /* !defined TM_GMTOFF || __DARWIN_UNIX03 */
+ 				/*
+@@ -589,11 +563,11 @@
+ 
+ static char *
+ _conv(const int n, const char * const format, char * const pt,
+-    const char * const ptlim, locale_t loc)
++    const char * const ptlim, struct FormatterCall *loc)
+ {
+ 	char	buf[INT_STRLEN_MAXIMUM(int) + 1];
+ 
+-	(void) sprintf_l(buf, loc, format, n);
++	(void) snprintf_l(buf, sizeof(buf), loc->locale, format, n);
+ 	return _add(buf, pt, ptlim);
+ }
+ 
+@@ -615,7 +589,7 @@
+ 
+ static char *
+ _yconv(const int a, const int b, const int convert_top, const int convert_yy,
+-    char * pt, const char * const ptlim, locale_t loc)
++    char * pt, const char * const ptlim, struct FormatterCall *loc)
+ {
+ 	register int	lead;
+ 	register int	trail;

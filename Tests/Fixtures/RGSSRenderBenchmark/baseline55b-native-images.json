@@ -1,0 +1,9 @@
+{
+  "RPG Maker Runner": "e736777305180cd18df2baccb3646865fbcb9f52aad612495ebfd2193b4c6af9",
+  "Frameworks/PlayerCore.framework/PlayerCore": "777dcc3eaddf5c65fa6da9252fd7ec87387debee5a19e5ca4cc2ae71f91b26e9",
+  "Frameworks/IOSRuntimeKit.framework/IOSRuntimeKit": "34dfc9719117a5de18fbdea4d2746d517ec1aeee6a6d7920f8ac1d131aab3f4c",
+  "Frameworks/RPGMRRuby18.framework/RPGMRRuby18": "936855cf50094365f0fa85838625976973f86bca1a457785acc258f408f69723",
+  "Frameworks/RPGMRRuby19.framework/RPGMRRuby19": "78f99a57a20aeb7590d3f4eef4e2362f8f90288d8b12052a0e1f917a9626dfc3",
+  "Frameworks/RPGMRNativeHost.framework/RPGMRNativeHost": "67d3bcca29b41cda8341613b6f899060df0308ef77bf778d4fb3d896ea42a9e0",
+  "Frameworks/RPGMRRuby31.framework/RPGMRRuby31": "ea54502e5c4d2426e13a2d47525517b4897afa354234947eba093a717fe96861"
+}

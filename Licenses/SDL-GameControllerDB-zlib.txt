@@ -1,0 +1,33 @@
+SDL_GameControllerDB snapshots used by RPG Maker Runner
+
+The iOS `gamecontrollerdb.txt` is byte-identical to upstream commit
+5f75163b6ade2f5da9a400699dbdf44ba6a44f7e (SHA-256
+15e39f28880458fd5e8555d8e3c1c1d0a8cb3d67d441df31ebf11ed05d171c89).
+Its copyright notice is:
+
+Copyright (C) 1997-2022 Sam Lantinga <slouken@libsdl.org>
+
+The macOS `gamecontrollerdb.txt` is byte-identical to upstream commit
+8d9fefd7b810f2541f78cc7a8ccbd185bc84c7a5 (SHA-256
+dd4dd9dcb458aa4fbfd9b37ccdd4884b1e2e258edf8a16c3c4df3e77ac5174a0).
+Its copyright notice is:
+
+Copyright (C) 1997-2025 Sam Lantinga <slouken@libsdl.org>
+
+Both fixed upstream revisions publish the same zlib license body:
+
+This software is provided 'as-is', without any express or implied
+warranty. In no event will the authors be held liable for any damages
+arising from the use of this software.
+
+Permission is granted to anyone to use this software for any purpose,
+including commercial applications, and to alter it and redistribute it
+freely, subject to the following restrictions:
+
+1. The origin of this software must not be misrepresented; you must not
+   claim that you wrote the original software. If you use this software in
+   a product, an acknowledgment in the product documentation would be
+   appreciated but is not required.
+2. Altered source versions must be plainly marked as such, and must not be
+   misrepresented as being the original software.
+3. This notice may not be removed or altered from any source distribution.

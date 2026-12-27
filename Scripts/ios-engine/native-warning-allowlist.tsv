@@ -1,0 +1,61 @@
+# FGplay native dependency warning baseline, schema 1.
+# Only warnings from the pinned empo-app/vendor toolchain belong here.
+# Columns: kind<TAB>key<TAB>maximum count. New kinds/flags/messages fail.
+meta	schema	1
+meta	empo_commit	ee52f743e514f76e02995b7903fc70b8a592b5fe
+meta	sdl_commit	d3ac4c3742a405e719071fc4f5a7ba8a125c76a1
+flag	-Wdeprecated-declarations	231
+flag	-Wdefault-const-init-field-unsafe	191
+flag	-Wunterminated-string-initialization	137
+flag	-Wdeprecated-register	84
+flag	-Wshift-negative-value	59
+flag	-Wunused-const-variable	38
+flag	-Wdeclaration-after-statement	35
+flag	-Wdeprecated-non-prototype	15
+flag	-Wunused-but-set-variable	6
+flag	-Wdeprecated-anon-enum-enum-conversion	6
+flag	-Wpointer-sign	5
+flag	-Wextern-initializer	4
+flag	-Wunused-variable	3
+flag	-Wunknown-attributes	2
+flag	-Wsizeof-array-div	2
+flag	-Wparentheses	2
+flag	-Wvoid-pointer-to-enum-cast	1
+flag	-Wunused-function	1
+flag	-Wsingle-bit-bitfield-constant-conversion	1
+flag	-Wsign-compare	1
+flag	-Wnon-literal-null-conversion	1
+flag	-Wincompatible-library-redeclaration	1
+flag	-Wimplicit-const-int-float-conversion	1
+flag	-Wempty-body	1
+plain	'%'-style pattern rules are a GNU make extension	1
+plain	-single_module is obsolete	5
+plain	.0, 12.0), tvos(9.0, 12.0));	1
+plain	AC_C_BIGENDIAN should be used with AC_CONFIG_HEADERS	2
+plain	AC_LINK_IFELSE was called before AC_USE_SYSTEM_EXTENSIONS	2
+plain	AC_OUTPUT should be used without arguments.	1
+plain	AC_PREPROC_IFELSE was called before AC_USE_SYSTEM_EXTENSIONS	2
+plain	The macro 'AC_HAVE_LIBRARY' is obsolete.	1
+plain	The macro 'AC_HEADER_STDC' is obsolete.	1
+plain	The macro 'AC_HELP_STRING' is obsolete.	19
+plain	The macro 'AC_PROG_GCC_TRADITIONAL' is obsolete.	2
+plain	The macro 'AC_PROG_LIBTOOL' is obsolete.	1
+plain	The macro 'AC_STRUCT_ST_BLKSIZE' is obsolete.	2
+plain	The macro 'AC_STRUCT_ST_RDEV' is obsolete.	2
+plain	The macro 'AC_TRY_COMPILE' is obsolete.	57
+plain	The macro 'AC_TRY_CPP' is obsolete.	9
+plain	The macro 'AC_TRY_LINK' is obsolete.	18
+plain	The macro 'AC_TRY_RUN' is obsolete.	15
+plain	The macro 'AC_TYPE_SIGNAL' is obsolete.	2
+plain	constant ::TRUE is deprecated	8
+plain	possible forward-incompatibility.	1
+plain	source file '../test/utils-prng.c' is in a subdirectory,	1
+plain	source file '../test/utils.c' is in a subdirectory,	1
+plain	symbol `"( arg"' used more than once as a literal string	2
+plain	symbol `"*"' used more than once as a literal string	2
+plain	symbol `"{"' used more than once as a literal string	2
+plain	warning: refs/tags/pixman-0.42.2 a474ce42c62bafac7e1e61e0dd5f01999839b72d is not a commit!	1
+plain	warning: refs/tags/v0.0.8 3ac6d310b4592afd5e1f0da578216495d96ce735 is not a commit!	1
+plain	warning: refs/tags/v1.3.6 db03f952b25717fd5c4938817c9290837a4ae1b2 is not a commit!	1
+plain	warning: refs/tags/v1.3.7 0c55fa38933fd4bdb7db7c298b27e7bf2f2c5e98 is not a commit!	1
+plain	warning: refs/tags/v1.6.50 1e35d2c82a48c58f8f4d6a66dd92ae5e4cdc3f98 is not a commit!	1

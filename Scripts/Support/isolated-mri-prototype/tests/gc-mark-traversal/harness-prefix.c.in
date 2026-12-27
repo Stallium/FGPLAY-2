@@ -1,0 +1,17 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+void *ruby_xmalloc(long size){void *p=malloc(size);if(!p)exit(3);return p;}
+void *ruby_xcalloc(long count,long size){void *p=calloc(count,size);if(!p)exit(3);return p;}
+unsigned long rb_genrand_int32(void){return 0x6a09e667UL;}
+#include "st.c"
+#undef malloc
+#undef calloc
+typedef unsigned long VALUE;
+typedef unsigned long ID;
+static unsigned long seen[4096];static int levels[4096],used,mutate;
+static st_table *active;
+static void gc_mark(VALUE value,int lev){
+ if(used>=4096)exit(2);seen[used]=value;levels[used++]=lev;
+ if(mutate && value==121UL)st_insert(active,121UL,999999UL);
+}

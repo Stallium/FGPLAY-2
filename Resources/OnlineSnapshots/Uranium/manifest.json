@@ -1,0 +1,20 @@
+{
+  "capturedAt" : "2026-07-19T00:00:00Z",
+  "entries" : [
+    { "byteCount" : 41729, "name" : "GTS.txt", "sha256" : "b4b86e890df38417fbe4ae76424d67bea3eed77df510d26c4618d1d01d7417be", "url" : "https://pokemonuranium.org/OnlineScripts/GTS.txt" },
+    { "byteCount" : 163443, "name" : "OnlineBattle.txt", "sha256" : "1ee57b3911e8b286ae875cafc9be349fefabff46ff6b92822634cac6458fe61e", "url" : "https://pokemonuranium.org/OnlineScripts/OnlineBattle.txt" },
+    { "byteCount" : 12421, "name" : "OnlineCore.txt", "sha256" : "49ee3dd2bbe94f68961117000f27feb1027951693b67908a265c646cfcd2b619", "url" : "https://pokemonuranium.org/OnlineScripts/OnlineCore.txt" },
+    { "byteCount" : 14776, "name" : "OnlineElite.txt", "sha256" : "29298ed03dbff04bf7c04ec3a4b2a15989cbdaec42ab0c12ec8853e9db1d658f", "url" : "https://pokemonuranium.org/OnlineScripts/OnlineElite.txt" },
+    { "byteCount" : 4062, "name" : "OnlineExecution.txt", "sha256" : "c327508664afab77848c71399e8b398067167381c2db18e5b92afe37549fb160", "url" : "https://pokemonuranium.org/OnlineScripts/OnlineExecution.txt" },
+    { "byteCount" : 35015, "name" : "OnlineLobby.txt", "sha256" : "6a7221603b1d31f6046861902c6ce5a6684a6ab508818af4ccde00aafad462e1", "url" : "https://pokemonuranium.org/OnlineScripts/OnlineLobby.txt" },
+    { "byteCount" : 62106, "name" : "OnlinePreview.txt", "sha256" : "1efb85b0d93ce2102b84ac479f6a0d6a7794c126fea7c039723fafde98d1fa4f", "url" : "https://pokemonuranium.org/OnlineScripts/OnlinePreview.txt" },
+    { "byteCount" : 2897, "name" : "OnlineRules.txt", "sha256" : "113be60aab4bd6c517dbb1d848f28b311ba773cbc866aff5fc94d0c0d5fae1fd", "url" : "https://pokemonuranium.org/OnlineScripts/OnlineRules.txt" },
+    { "byteCount" : 114, "name" : "OnlineStatus.txt", "sha256" : "80da9eb5bc310fd55e935fb8c6270b2a0c635672ed12cc926475ef4763c89fbf", "url" : "https://pokemonuranium.org/OnlineScripts/OnlineStatus.txt" },
+    { "byteCount" : 39499, "name" : "OnlineTrade.txt", "sha256" : "3bb03a087b3df58d22ddee01b8b373c57c8b218cd11ce206146024c812ed66a6", "url" : "https://pokemonuranium.org/OnlineScripts/OnlineTrade.txt" },
+    { "byteCount" : 18699, "name" : "PVPmain.txt", "sha256" : "c3c58a926df82f8ce1e8e8eccb15273229893a87dcbb7a5a451febd77b38eae9", "url" : "https://pokemonuranium.org/OnlineScripts/PVPmain.txt" },
+    { "byteCount" : 3959, "name" : "PVPsummary.txt", "sha256" : "cd9f8c02a9004e5b511831a3dbd63d5b0c1ce8ae71f7d26894f2651b16c599b5", "url" : "https://pokemonuranium.org/OnlineScripts/PVPsummary.txt" }
+  ],
+  "redistributionLicenseVerified" : false,
+  "schemaVersion" : 1,
+  "sourceHost" : "pokemonuranium.org"
+}

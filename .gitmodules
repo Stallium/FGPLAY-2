@@ -1,0 +1,8 @@
+[submodule "ThirdParty/mkxp-z"]
+	path = ThirdParty/mkxp-z
+	url = ../FGPLAY-2.git
+	branch = engine/mkxp-z
+[submodule "ThirdParty/mkxp-z-apple-mobile"]
+	path = ThirdParty/mkxp-z-apple-mobile
+	url = ../FGPLAY-2.git
+	branch = engine/mkxp-z-apple-mobile

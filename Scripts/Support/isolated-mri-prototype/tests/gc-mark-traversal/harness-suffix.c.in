@@ -1,0 +1,27 @@
+typedef void (*marker)(st_table *,int);
+static void reference_tbl(st_table *tbl,int lev){if(tbl)st_foreach(tbl,A_mark_entry,lev);}
+static void reference_set(st_table *tbl,int lev){if(tbl)st_foreach(tbl,A_mark_key,lev);}
+static void reference_hash(st_table *tbl,int lev){if(tbl)st_foreach(tbl,A_mark_keyvalue,lev);}
+struct Result{unsigned long value[4096];int lev[4096],count;};
+static struct Result run(marker fn,int scenario){
+ struct Result result;st_table *table=NULL;used=0;mutate=scenario==4;
+ if(scenario){table=st_init_numtable();for(int i=0;i<10;++i)st_insert(table,121UL+i*table->num_bins,50000UL+i);}
+ if(scenario==1){st_free_table(table);table=st_init_numtable();}
+ if(scenario==2){unsigned long k=121UL;st_delete_safe(table,&k,NULL,6UL);}
+ if(scenario==3){table->num_entries=0;}
+ active=table;fn(table,7);result.count=used;memcpy(result.value,seen,sizeof(seen));memcpy(result.lev,levels,sizeof(levels));
+ if(table)st_free_table(table);return result;
+}
+static int equal(struct Result *a,struct Result *b){return a->count==b->count && !memcmp(a->value,b->value,a->count*sizeof(unsigned long))&&!memcmp(a->lev,b->lev,a->count*sizeof(int));}
+int main(void){
+ marker reference[]={reference_tbl,reference_set,reference_hash};marker variants[][3]={@@VARIANTS@@}; const char *labels="@@LABELS@@";
+ const char *names[]={"tbl","set","hash"};int pass=0,differences=0;
+ for(int scenario=0;scenario<5;++scenario)for(int type=0;type<3;++type){
+  struct Result want=run(reference[type],scenario);
+  for(int version=0;version<(int)strlen(labels);++version){struct Result actual=run(variants[version][type],scenario);int same=equal(&want,&actual);int negative=labels[version]=='B'&&type==2&&scenario==4;
+   if(same==negative){fprintf(stderr,"ORACLE_UNEXPECTED version=%c table=%s scenario=%d same=%d\n",labels[version],names[type],scenario,same);return 2;}
+   printf("ORACLE version=%c table=%s scenario=%d marks=%d sameAsStForeach=%d expectedNegativeControl=%d PASS\n",labels[version],names[type],scenario,actual.count,same,negative);++pass;if(!same)++differences;
+  }
+ }
+ printf("MARK_TABLE_MODEL PASS checks=%d expectedBDifferences=%d exactGCFunctionBodies=1 levPreserved=1\n",pass,differences);return 0;
+}

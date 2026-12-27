@@ -1,0 +1,618 @@
+--- a/ThirdParty/mkxp-z-apple-mobile/src/main.cpp
++++ b/ThirdParty/mkxp-z-apple-mobile/src/main.cpp
+@@ -1,3 +1,6 @@
++#include "session-image.h"
++#include "host-directory.h"
++#include <condition_variable>
+ /*
+ ** main.cpp
+ **
+@@ -70,7 +73,7 @@
+ static void rgssThreadError(RGSSThreadData *rtData, const std::string &msg);
+ static void showInitError(const std::string &msg);
+ static bool initANGLE(SDL_Window *win);
+-static void teardownANGLE();
++static bool teardownANGLE();
+ extern "C" void *mkxp_getANGLENativeLayer(void *sdlWindow);
+ 
+ #if TARGET_OS_IPHONE
+@@ -255,8 +258,17 @@
+ }
+ 
+ extern "C" void mkxp_rgssThreadShutdownAfterFailure(void *userdata) {
++  rpgmrQuarantineSessionAfterNativeFailure();
+   if (!userdata)
++    return;
++  if (!rpgmrCanRestoreHostDirectory()) {
++    // An unknown surviving VM worker can still reference engine resources.
++    // Retain them and keep runSession's stack alive until process shutdown.
++    mkxp_setErrorMessage("La sesión no pudo cerrarse de forma segura. Cierra y vuelve a abrir la app.");
++    static_cast<RGSSThreadData *>(userdata)->ethread->requestTerminate();
+     return;
++  }
++  if (SharedState::instance) shState->setBindingData(nullptr);
+   rgssThreadShutdown(static_cast<RGSSThreadData *>(userdata));
+ }
+ 
+@@ -331,26 +343,33 @@
+    * binding via the global pointer; other versions go through the
+    * per-version `_mkxp_get_script_binding_NN()` entry points
+    * exported by their merged .o files. */
+-  getActiveScriptBinding()->execute();
++  auto binding = rpgmrBeginSessionImage();
++  if (!binding)
++    throw Exception(Exception::MKXPError, "The Ruby session could not start safely");
++  binding->execute();
++  if (!rpgmrSessionCleanupComplete())
++    throw Exception(Exception::MKXPError, "Ruby cleanup is incomplete. Reopen the app before starting another game.");
+ 
+   rgssThreadShutdown(threadData);
++  if (!rpgmrReleaseSessionImage())
++    mkxp_setErrorMessage("La sesión Ruby no se liberó correctamente. Cierra y vuelve a abrir la app.");
+ 
+   threadData->ethread->requestTerminate();
+ 
+   return 0;
+ }
+ 
+-int rgssThreadFun(void *userdata) {
+-#if TARGET_OS_IPHONE
+-  const int status = mkxp_guardedRgssThreadMain(userdata, rgssThreadFunImpl);
+-  s_rgssThreadQuiesced.store(true, std::memory_order_release);
++static std::mutex workerMutex;
++static std::condition_variable workerWake;
++static RGSSThreadData *workerJob;
++static SDL_Thread *permanentWorker;
++int rgssThreadFun(void *) {
+   for (;;) {
+-    pause();
++    RGSSThreadData *job;
++    {std::unique_lock<std::mutex> lock(workerMutex); workerWake.wait(lock,[]{return workerJob != nullptr;});job=workerJob;workerJob=nullptr;}
++    mkxp_guardedRgssThreadMain(job,rgssThreadFunImpl);
++    s_rgssThreadQuiesced.store(true,std::memory_order_release);
+   }
+-  return status;
+-#else
+-  return rgssThreadFunImpl(userdata);
+-#endif
+ }
+ 
+ static void printRgssVersion(int ver) {
+@@ -364,7 +383,7 @@
+ }
+ 
+ static void initSyntaxTransform(Config &conf) {
+-#ifdef MKXPZ_HAVE_SYNTAX_TRANSFORM_PATCHES
++#if defined(MKXPZ_HAVE_SYNTAX_TRANSFORM_PATCHES) && !defined(RPGMR_DYNAMIC_SESSION)
+   extern unsigned int mkxp_syntax_transform_target_ruby_version_major, mkxp_syntax_transform_target_ruby_version_minor, mkxp_syntax_transform_target_ruby_version_teeny;
+ #endif // MKXPZ_HAVE_SYNTAX_TRANSFORM_PATCHES
+ 
+@@ -405,7 +424,7 @@
+       break;
+   }
+ 
+-#ifdef MKXPZ_HAVE_SYNTAX_TRANSFORM_PATCHES
++#if defined(MKXPZ_HAVE_SYNTAX_TRANSFORM_PATCHES) && !defined(RPGMR_DYNAMIC_SESSION)
+   mkxp_syntax_transform_target_ruby_version_major = conf.syntaxTransformCustomVersionMajor == INT_MAX ? -1 : conf.syntaxTransformCustomVersionMajor;
+   mkxp_syntax_transform_target_ruby_version_minor = conf.syntaxTransformCustomVersionMinor == INT_MAX ? -1 : conf.syntaxTransformCustomVersionMinor;
+   mkxp_syntax_transform_target_ruby_version_teeny = conf.syntaxTransformCustomVersionTeeny == INT_MAX ? -1 : conf.syntaxTransformCustomVersionTeeny;
+@@ -682,15 +701,17 @@
+  * called in that order; init() returning false clears any partially owned
+  * resources, and the idempotent shutdown may still be called to enforce the
+  * final host/SDL teardown boundary.
+- * Single-shot: once runSession returns, the engine is dead and the
+- * user has to relaunch FGplay to play another game. */
++ * Each successful retirement permits a fresh isolated Ruby session. */
+ class EngineHost {
+ public:
+   bool init(int argc, char *argv[]);
+   void runSession(int argc, char *argv[]);
+   void shutdown();
++  void restoreHostDirectory() noexcept;
+ 
+ private:
++  RPGMRHostDirectory hostDirectory_;
++  bool resourcesShutdown_ = false;
+   SDL_Window      *persistWin_    = nullptr;
+   SDL_GLContext    persistGLCtx_  = nullptr;
+   ALCdevice       *persistAlcDev_ = nullptr;
+@@ -708,6 +729,8 @@
+    * creates a window that would cover the Library UI, so we wait
+    * for the user to pick a game first. */
+   const char *selectedPath = mkxp_waitForGamePath();
++  if (!hostDirectory_.capture())
++    throw Exception(Exception::MKXPError, "Unable to preserve the app working directory");
+   if (selectedPath && selectedPath[0])
+     snprintf(dataDir_, sizeof(dataDir_), "%s", selectedPath);
+ 
+@@ -716,6 +739,7 @@
+   SDL_SetHint(SDL_HINT_OPENGL_ES_DRIVER, "1");
+   SDL_SetHint(SDL_HINT_IME_SHOW_UI, "1");
+ 
++  s_sdlLibrariesShutdown.store(false,std::memory_order_release);
+   if (!initSDLLibs())
+     return false;
+ 
+@@ -896,8 +920,11 @@
+ #if TARGET_OS_IPHONE
+   s_rgssThreadQuiesced.store(false, std::memory_order_release);
+ #endif
+-  rgssThread_ = SDL_CreateThreadWithStackSize(rgssThreadFun, "rgss",
+-                                               16 * 1024 * 1024, &rtData);
++  if(!permanentWorker) permanentWorker=SDL_CreateThreadWithStackSize(rgssThreadFun,"rgss-session-worker",16*1024*1024,nullptr);
++  if(!permanentWorker) throw Exception(Exception::MKXPError,"Could not create the session worker");
++  rgssThread_=permanentWorker;
++  {std::lock_guard<std::mutex> lock(workerMutex);workerJob=&rtData;}
++  workerWake.notify_one();
+ 
+   /* Run event processing until the game ends. */
+   eventThread.process(rtData);
+@@ -915,6 +942,13 @@
+ 
+   waitForRGSSThreadExit(rgssThread_);
+ 
++  if (!rpgmrCanRestoreHostDirectory()) {
++    // Do not unwind rtData/EventThread or tear down GL/audio while a pinned
++    // VM may still reference them. Pump UIKit; admission remains closed.
++    mkxp_setEngineHung();
++    mkxp_setEngineTerminated();
++    for (;;) { SDL_PumpEvents(); SDL_Delay(16); }
++  }
+   eventThread.cleanup();
+ 
+   Debug() << "Game session ended.";
+@@ -929,25 +963,51 @@
+     * object and aborts after an otherwise clean RGSS shutdown. */
+     mkxp_reportEngineTeardownStage(MKXP_TEARDOWN_DESTROYING_RENDERER);
+     mkxp_beginRendererTeardown();
+-    teardownANGLE();
++    const bool rendererRetired = teardownANGLE();
+     mkxp_endRendererTeardown();
++    if (!rendererRetired)
++      throw Exception(Exception::MKXPError, "ANGLE resources could not retire safely");
+     persistGLCtx_ = nullptr;
+   }
+-  alcMakeContextCurrent(NULL);
++  if (alcMakeContextCurrent(NULL) != ALC_TRUE)
++    throw Exception(Exception::MKXPError, "OpenAL context could not detach safely");
+   if (persistAlcCtx_) {
+     alcDestroyContext(persistAlcCtx_);
++    if (alcGetError(persistAlcDev_) != ALC_NO_ERROR)
++      throw Exception(Exception::MKXPError, "OpenAL context could not retire safely");
+     persistAlcCtx_ = nullptr;
+   }
+   if (persistAlcDev_) {
+-    alcCloseDevice(persistAlcDev_);
++    if (alcCloseDevice(persistAlcDev_) != ALC_TRUE)
++      throw Exception(Exception::MKXPError, "OpenAL device could not retire safely");
+     persistAlcDev_ = nullptr;
+   }
+   if (persistWin_) {
+     SDL_DestroyWindow(persistWin_);
+     persistWin_ = nullptr;
+   }
++  resourcesShutdown_ = !SharedState::instance &&
++      eglGetCurrentContext() == EGL_NO_CONTEXT && alcGetCurrentContext() == nullptr;
++  if (!resourcesShutdown_)
++    throw Exception(Exception::MKXPError, "Native resources remain after retirement");
++  fprintf(stderr, "RPGMR_RESOURCES_RETIRED shared=0 renderer=0 audio=0 window=0\n");
+ }
+ 
++void EngineHost::restoreHostDirectory() noexcept {
++  bool rgssQuiescent = rgssThread_ == nullptr;
++#if TARGET_OS_IPHONE
++  rgssQuiescent = rgssQuiescent ||
++      s_rgssThreadQuiesced.load(std::memory_order_acquire);
++#endif
++  if (!hostDirectory_.restore(resourcesShutdown_ && rgssQuiescent &&
++                              rpgmrCanRestoreHostDirectory())) {
++    rpgmrQuarantineLauncher();
++    fprintf(stderr, "RPGMR_HOST_DIRECTORY_RESTORE_FAILED errno=%d\n",
++            hostDirectory_.error());
++    mkxp_setErrorMessage("No se pudo recuperar el estado de la app. Cierra y vuelve a abrir la app.");
++  }
++}
++
+ static void shutdownEngineHostAndSDLOnMain(void *context) noexcept {
+   auto *host = static_cast<EngineHost *>(context);
+   waitForSurfaceDetachment();
+@@ -987,6 +1047,11 @@
+ #else
+   shutdownEngineHostAndSDLOnMain(&host);
+ #endif
++  // The complete host (including renderer/SDL) no longer needs game-relative
++  // paths. Restore the pre-SDL baseline before Swift can launch another game.
++  // A failed/quarantined live VM cannot cross this ownership boundary.
++  host.restoreHostDirectory();
++  rpgmrReportRetirement();
+   // This callback is idempotent and deliberately remains the final operation
+   // for normal exits and every exception path.
+   mkxp_setEngineTeardownCompleted();
+@@ -1022,9 +1087,15 @@
+ }
+ 
+ int main(int argc, char *argv[]) {
++  if (!rpgmrInitializeSessionHost()) {
++    mkxp_reportFatalError("No se pudo inicializar el aislamiento de sesiones.");
++    return preserveIOSApplicationAfterEngineExit(1);
++  }
++  for (;;) {
+   EngineHost host;
+   try {
+     if (!host.init(argc, argv)) {
++      rpgmrQuarantineLauncher();
+       completeEngineHostTeardown(host);
+       return preserveIOSApplicationAfterEngineExit(0);
+     }
+@@ -1032,12 +1103,13 @@
+ 
+     Debug() << "Shutting down.";
+     completeEngineHostTeardown(host);
+-    return preserveIOSApplicationAfterEngineExit(0);
++    continue;
+   } catch (const Exception &exc) {
+     Debug() << "FATAL uncaught Exception:" << exc.msg;
+ #if TARGET_OS_IPHONE
+     mkxp_reportFatalError(exc.msg.c_str());
+ #endif
++    rpgmrQuarantineLauncher();
+     completeEngineHostTeardown(host);
+     return preserveIOSApplicationAfterEngineExit(1);
+   } catch (const std::exception &e) {
+@@ -1045,6 +1117,7 @@
+ #if TARGET_OS_IPHONE
+     mkxp_reportFatalError(e.what());
+ #endif
++    rpgmrQuarantineLauncher();
+     completeEngineHostTeardown(host);
+     return preserveIOSApplicationAfterEngineExit(1);
+   } catch (...) {
+@@ -1052,9 +1125,11 @@
+ #if TARGET_OS_IPHONE
+     mkxp_reportFatalError("An unexpected engine error occurred.");
+ #endif
++    rpgmrQuarantineLauncher();
+     completeEngineHostTeardown(host);
+     return preserveIOSApplicationAfterEngineExit(1);
+   }
++  }
+ }
+ 
+ static bool initANGLE(SDL_Window *win) {
+@@ -1150,19 +1225,23 @@
+   return true;
+ }
+ 
+-static void teardownANGLE() {
+-  eglMakeCurrent(s_eglDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
++static bool teardownANGLE() {
++  if (s_eglDisplay == EGL_NO_DISPLAY)
++    return s_eglContext == EGL_NO_CONTEXT && s_eglSurface == EGL_NO_SURFACE;
++  // Keep any failing handle owned, and keep admission closed. A failed API
++  // call is not evidence that the renderer is gone.
++  if (eglMakeCurrent(s_eglDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE,
++                     EGL_NO_CONTEXT) != EGL_TRUE) return false;
+   if (s_eglContext != EGL_NO_CONTEXT) {
+-    eglDestroyContext(s_eglDisplay, s_eglContext);
++    if (eglDestroyContext(s_eglDisplay, s_eglContext) != EGL_TRUE) return false;
+     s_eglContext = EGL_NO_CONTEXT;
+   }
+   if (s_eglSurface != EGL_NO_SURFACE) {
+-    eglDestroySurface(s_eglDisplay, s_eglSurface);
++    if (eglDestroySurface(s_eglDisplay, s_eglSurface) != EGL_TRUE) return false;
+     s_eglSurface = EGL_NO_SURFACE;
+   }
+-  if (s_eglDisplay != EGL_NO_DISPLAY) {
+-    eglTerminate(s_eglDisplay);
+-    s_eglDisplay = EGL_NO_DISPLAY;
+-  }
++  if (eglTerminate(s_eglDisplay) != EGL_TRUE) return false;
++  s_eglDisplay = EGL_NO_DISPLAY;
+   glGetProcAddressOverride = nullptr;
++  return true;
+ }
+--- a/ThirdParty/mkxp-z-apple-mobile/src/app_bridge.cpp
++++ b/ThirdParty/mkxp-z-apple-mobile/src/app_bridge.cpp
+@@ -4,6 +4,8 @@
+ #include "app_bridge.h"
+ #include "bridge_callback.h"
+ #include "binding.h"
++extern const char *rpgmrCopySessionMetadata(int field);
++extern bool rpgmrCanReuseSessionImage();
+ #include "sharedstate.h"
+ #include "runtime_timescale.h"
+ #include "runtime-session-options.h"
+@@ -717,6 +719,7 @@
+     thread_local std::string pathCopy;
+     std::lock_guard<std::mutex> lock(s_pathMutex);
+     pathCopy = s_gamePath;
++    s_pathSet.store(false,std::memory_order_release);
+     return pathCopy.c_str();
+ }
+ 
+@@ -2641,24 +2644,20 @@
+ }
+ 
+ const char *mkxp_getActiveBindingSourceRevision(void) {
+-    ScriptBinding *binding = getActiveScriptBinding();
+-    return binding && binding->sourceRevision
+-        ? binding->sourceRevision : "missing-revision";
++    return rpgmrCopySessionMetadata(0);
+ }
+-
+ const char *mkxp_getActiveBindingSourceFingerprint(void) {
+-    ScriptBinding *binding = getActiveScriptBinding();
+-    return binding && binding->sourceFingerprint
+-        ? binding->sourceFingerprint : "missing-binding";
++    return rpgmrCopySessionMetadata(1);
+ }
+-
+ const char *mkxp_getActiveBindingCapabilities(void) {
+-    ScriptBinding *binding = getActiveScriptBinding();
+-    return binding && binding->capabilities ? binding->capabilities : "";
++    return rpgmrCopySessionMetadata(2);
+ }
++bool mkxp_canStartAnotherSession(void) {
++    return s_engineTeardownCompleted.load(std::memory_order_acquire) && rpgmrCanReuseSessionImage();
++}
+ 
+ const char *mkxp_getHostCapabilities(void) {
+-    return "native_host_manifest_v1;"
++    return "ios_isolated_ruby_sessions_v1;native_host_manifest_v1;"
+            "ios_text_input_session_v2;"
+            "ios_text_input_session_v3;"
+            "presentation_suspension_v1;"
+--- a/ThirdParty/mkxp-z-apple-mobile/src/app_bridge.h
++++ b/ThirdParty/mkxp-z-apple-mobile/src/app_bridge.h
+@@ -175,6 +175,7 @@
+ // Optional ownership extension. Adopt before registering any callbacks; clear
+ // all callbacks before retiring. Success transfers one host-owned reference.
+ // Existing unowned callback callers remain supported.
++bool        mkxp_canStartAnotherSession(void);
+ bool        mkxp_adoptCallbackContext(void *userdata, void (*release)(void *));
+ void        mkxp_retireCallbackContext(void *userdata);
+ 
+--- a/ThirdParty/mkxp-z-apple-mobile/src/binding.h
++++ b/ThirdParty/mkxp-z-apple-mobile/src/binding.h
+@@ -85,13 +85,6 @@
+      * compat) / MKXP_RUBY_31 / unknown → 3.1 (default modern). */
+     default:           sb = mkxp_get_script_binding_31(); break;
+     }
+-    /* Last-resort fallback if the chosen merged.o is a build-time
+-     * stub (returning nullptr because that SDK didn't ship it).
+-     * Order: prefer 3.1, then 1.9, then 1.8; newest available
+-     * wins so script-engine features stay maximal. */
+-    if (!sb) sb = mkxp_get_script_binding_31();
+-    if (!sb) sb = mkxp_get_script_binding_19();
+-    if (!sb) sb = mkxp_get_script_binding_18();
+     return sb;
+ }
+ #else
+--- a/ThirdParty/mkxp-z-apple-mobile/binding/binding-mri.cpp
++++ b/ThirdParty/mkxp-z-apple-mobile/binding/binding-mri.cpp
+@@ -1,3 +1,5 @@
++extern "C" void rpgmr_syntax_next_eval_set(int);
++extern "C" int rpgmr_session_cleanup_complete();
+ /*
+  ** binding-mri.cpp
+  **
+@@ -36,6 +38,7 @@
+ 
+ #include "binding-util.h"
+ #include "script-archive.h"
++#include "binding-data-owner.h"
+ #include "binding.h"
+ 
+ #include "sharedstate.h"
+@@ -155,8 +158,7 @@
+     "pokemon_opalo_native_tilemap_scroll_v1;"
+     "uranium_string_input_block_constructor_v1;"
+     "uranium_user_data_save_root_v1;"
+-    "uranium_native_snapshot_v1;"
+-    "generic_xp_recipe_v1";
++    "uranium_native_snapshot_v1;generic_xp_recipe_v1";
+ 
+ ScriptBinding scriptBindingImpl = {mriBindingExecute, mriBindingTerminate,
+     mriBindingReset, RPGMR_NATIVE_ENGINE_COMMIT,
+@@ -2436,13 +2438,13 @@
+ 
+             {
+ #ifdef MKXPZ_HAVE_SYNTAX_TRANSFORM_PATCHES
+-                extern __thread int mkxp_syntax_transform_next_eval;
++
+                 struct SyntaxTransformGuard {
+                     SyntaxTransformGuard() {
+-                        mkxp_syntax_transform_next_eval = 1;
++                        rpgmr_syntax_next_eval_set(1);
+                     }
+                     ~SyntaxTransformGuard() {
+-                        mkxp_syntax_transform_next_eval = 0;
++                        rpgmr_syntax_next_eval_set(0);
+                     }
+                 };
+                 SyntaxTransformGuard guard;
+@@ -2555,19 +2557,55 @@
+ }
+ 
+ 
+-/* Single-shot game session: ruby_init + script execute + return.
+- *
+- * Called once per app process by `getActiveScriptBinding()->execute()`
+- * in main.cpp's rgssThreadFun. Once this returns, the engine is dead
+- * for the remainder of the process — App Store guideline 2.5.1 stops
+- * us from terminating ourselves, so the user has to close + reopen
+- * the app to play another game. Ruby's VM has process-global state
+- * (signal handlers, atexit, parser, symbol table) that doesn't
+- * unwind cleanly via ruby_cleanup, and a second ruby_init in the
+- * same process would crash anyway. */
++// Called only inside RPGMRBindingDataOwner's protected Ruby entry. Keep
++// owning C++ locals outside this function and its register/class setup.
++static void mriInitializeSessionBindings() {
++    /* Ruby 1.8 / 1.9: explicitly initialize statically-linked
++     * extensions. Must run after ruby_init() (so Ruby's globals
++     * exist) but before any game script runs. See declaration
++     * above for full rationale.
++     *
++     * Ruby 3.0+ initializes extensions automatically via its
++     * setup path; this block is no-op-compiled out there. */
++#if RAPI_FULL < 200
++    Init_ext();
++#endif
++
++#if defined(MKXPZ_BUILD_XCODE) && RAPI_FULL >= 300
++    /* Install Monitor#try_enter/enter/exit/synchronize eagerly and make the
++     * later `require 'monitor.so'` in a bundled stdlib a deterministic no-op.
++     * This preserves the game's own monitor.rb mixin while avoiding a dynamic
++     * loader lookup that cannot succeed inside an iOS application. */
++    Init_monitor();
++    VALUE loadedFeatures = rb_gv_get("$LOADED_FEATURES");
++    VALUE monitorFeature = rb_str_new_cstr("monitor.so");
++    if (!RTEST(rb_funcall(loadedFeatures, rb_intern("include?"), 1, monitorFeature)))
++        rb_ary_push(loadedFeatures, monitorFeature);
++#endif
++
++    // Set the default encoding for regular expressions to UTF-8 when using syntax transform targeting Ruby <= 1.8
++    rb_gv_set("$KCODE", rb_str_new_cstr("UTF8"));
++    rb_gv_set("$-K", rb_str_new_cstr("UTF8"));
++
++    mkxp::ScriptBootstrap::setEvalReceiver(
++        (void *)(rgssVer == 1 ? Qnil : rb_eval_string("self")));
++
++    getRbData()->initializeRubyObjects();
++    mriBindingInit();
++}
++
++/* Private-image game session. The host admits reuse only after Ruby's
++ * cleanup, worker quiescence and native resource retirement all complete. */
+ static void mriBindingExecute() {
+     Config &conf = shState->rtData().config;
+ 
++#if RAPI_FULL >= 300
++    extern unsigned int mkxp_syntax_transform_target_ruby_version_major, mkxp_syntax_transform_target_ruby_version_minor, mkxp_syntax_transform_target_ruby_version_teeny;
++    mkxp_syntax_transform_target_ruby_version_major=conf.syntaxTransformCustomVersionMajor == INT_MAX ? -1 : conf.syntaxTransformCustomVersionMajor;
++    mkxp_syntax_transform_target_ruby_version_minor=conf.syntaxTransformCustomVersionMinor == INT_MAX ? -1 : conf.syntaxTransformCustomVersionMinor;
++    mkxp_syntax_transform_target_ruby_version_teeny=conf.syntaxTransformCustomVersionTeeny == INT_MAX ? -1 : conf.syntaxTransformCustomVersionTeeny;
++#endif
++
+ #if RAPI_MAJOR >= 2
+     /* Normally only a ruby executable would do a sysinit,
+      * but not doing it will lead to crashes due to closed
+@@ -2639,46 +2677,24 @@
+     // Keep the stack root alive through every cooperative thread and GC.
+     RUBY_INIT_STACK;
+     ruby_init();
+-#endif
+-
+-    /* Ruby 1.8 / 1.9: explicitly initialize statically-linked
+-     * extensions. Must run after ruby_init() (so Ruby's globals
+-     * exist) but before any game script runs. See declaration
+-     * above for full rationale.
+-     *
+-     * Ruby 3.0+ initializes extensions automatically via its
+-     * setup path; this block is no-op-compiled out there. */
+-#if RAPI_FULL < 200
+-    Init_ext();
+ #endif
+ 
+-#if defined(MKXPZ_BUILD_XCODE) && RAPI_FULL >= 300
+-    /* Install Monitor#try_enter/enter/exit/synchronize eagerly and make the
+-     * later `require 'monitor.so'` in a bundled stdlib a deterministic no-op.
+-     * This preserves the game's own monitor.rb mixin while avoiding a dynamic
+-     * loader lookup that cannot succeed inside an iOS application. */
+-    Init_monitor();
+-    VALUE loadedFeatures = rb_gv_get("$LOADED_FEATURES");
+-    VALUE monitorFeature = rb_str_new_cstr("monitor.so");
+-    if (!RTEST(rb_funcall(loadedFeatures, rb_intern("include?"), 1, monitorFeature)))
+-        rb_ary_push(loadedFeatures, monitorFeature);
+-#endif
+-
+-    // Set the default encoding for regular expressions to UTF-8 when using syntax transform targeting Ruby <= 1.8
+-    rb_gv_set("$KCODE", rb_str_new_cstr("UTF8"));
+-    rb_gv_set("$-K", rb_str_new_cstr("UTF8"));
+-
+-    mkxp::ScriptBootstrap::setEvalReceiver(
+-        (void *)(rgssVer == 1 ? Qnil : rb_eval_string("self")));
+-
+-    /* RbData must be live before mriBindingInit: inputBindingInit on
+-     * RGSS3 writes getRbData()->buttoncodeHash. */
+-    RbData rbData;
+-    shState->setBindingData(&rbData);
+-    rbData.initializeRubyObjects();
++    // Allocate and publish native storage before any fallible root/class
++    // registration. Only the protected callback performs Ruby initialization.
++    RPGMRBindingDataOwner bindingData(rpgmr_session_cleanup_complete);
+     BacktraceData btData;
+-
+-    mriBindingInit();
++    const int initializationState = bindingData.initializeProtected(mriInitializeSessionBindings);
++    if (initializationState) {
++        mkxp_setErrorMessage("Ruby no pudo completar la inicialización del motor. Revisa el informe de diagnóstico.");
++        VALUE initializationError = RPGMRRubyExceptionReport::pendingError();
++        if (!NIL_P(initializationError))
++            showExc(initializationError, btData);
++        // Registered addresses remain owned through finalizers, including a
++        // failure partway through registration. The owner checks the actual
++        // VM cleanup boundary after this returns, independently of exit status.
++        ruby_cleanup(initializationState);
++        return;
++    }
+ 
+ #if RAPI_FULL > 187
+     VALUE rbArgv = rb_get_argv();
+@@ -2924,7 +2940,9 @@
+ #else
+     VALUE exc = rb_gv_get("$!");
+ #endif
+-    if (!NIL_P(exc) && !rb_obj_is_kind_of(exc, rb_eSystemExit))
++    const bool scriptErrorReported =
++        !NIL_P(exc) && !rb_obj_is_kind_of(exc, rb_eSystemExit);
++    if (scriptErrorReported)
+         showExc(exc, btData);
+ 
+     /* Flag the session as a clean exit whenever control reaches
+@@ -2942,16 +2960,18 @@
+      * the user never got a running game and shouldn't see the
+      * "game has ended or requested a restart" message - that text
+      * only makes sense for sessions where the game actually ran. */
+-    if ((NIL_P(exc) || rb_obj_is_kind_of(exc, rb_eSystemExit)) &&
+-        s_scriptsExecutedThisSession > 0) {
++    const bool scriptsExitedCleanly =
++        (NIL_P(exc) || rb_obj_is_kind_of(exc, rb_eSystemExit)) &&
++        s_scriptsExecutedThisSession > 0;
++    const int cleanupStatus = ruby_cleanup(0);
++    if (cleanupStatus == 0 && scriptsExitedCleanly)
+         mkxp_setEngineExitedCleanly();
+-    }
++    // A pending script exception also makes ruby_cleanup return nonzero.
++    // Preserve its already-reported detail instead of presenting a second alert.
++    // Capture this decision before cleanup: the Ruby VALUE is no longer live.
++    else if (cleanupStatus != 0 && !scriptErrorReported)
++        mkxp_setErrorMessage("Ruby informó de un error al cerrar el juego. Revisa el informe de diagnóstico.");
+ 
+-    /* No ruby_cleanup: Ruby's VM has process-global state (signal
+-     * handlers, atexit, parser, symbol table) that doesn't unwind
+-     * cleanly. The whole process exits when the user closes the app
+-     * from the app switcher, which is what does the actual cleanup. */
+-
+ }
+ 
+ static void mriBindingTerminate() { throw Exception(Exception::SystemExit, " "); }
+--- a/ThirdParty/mkxp-z-apple-mobile/src/ios_fatal_report.mm
++++ b/ThirdParty/mkxp-z-apple-mobile/src/ios_fatal_report.mm
+@@ -2,6 +2,7 @@
+ 
+ #include "ios_fatal_report.h"
+ #include "app_bridge.h"
++#include "session-image.h"
+ #include "util/exception.h"
+ 
+ #include <cstdio>
+@@ -63,7 +64,7 @@
+             mkxp_debugLog("INFO", "ios_fatal_report.mm",
+                           "RGSS accepted coordinated engine shutdown.");
+             mkxp_rgssThreadShutdownAfterFailure(userdata);
+-            mkxp_setEngineExitedCleanly();
++            if (rpgmrCanRestoreHostDirectory()) mkxp_setEngineExitedCleanly();
+             return 0;
+         }
+         mkxp_noteRgssThreadFailure(userdata, exc.msg.c_str());

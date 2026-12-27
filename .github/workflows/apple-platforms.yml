@@ -1,0 +1,128 @@
+name: Apple platform foundation
+
+# Started by hand: the same checks run locally before every version
+# (Scripts/dev/run-ios-tests.sh, run-mac-tests.sh, run-engine-tests.py).
+on:
+  workflow_dispatch:
+
+jobs:
+  build-foundation:
+    runs-on: macos-15
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout sources and engines
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install native build tools
+        run: brew install autoconf automake cmake libtool pkg-config xcodegen
+
+      - name: Check source publication boundaries
+        run: |
+          python3 Scripts/check_publication.py
+          python3 Scripts/check_publication.py --repo ThirdParty/mkxp-z
+          python3 Scripts/check_publication.py --repo ThirdParty/mkxp-z-apple-mobile
+
+      - name: Check native failure boundaries and frame diagnostics
+        run: |
+          python3 Scripts/ios-engine/test-bootstrap-policy.py
+          python3 Scripts/ios-engine/test-frame-diagnostics.py
+
+      - name: Identify native engine revision
+        id: native-engine
+        run: echo "revision=$(git rev-parse HEAD:ThirdParty/mkxp-z-apple-mobile)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore native iOS dependencies
+        id: native-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .build/ios-engine
+          key: rpgmr-ios-engine-${{ runner.os }}-${{ runner.arch }}-${{ steps.native-engine.outputs.revision }}-${{ hashFiles('Scripts/ios-engine/bootstrap-native-deps.sh', 'Patches/mkxp-z-apple-mobile-ios.patch', 'Patches/SDL2-iOS-keyboard.patch', 'Patches/Ruby18-host-boolean.patch', 'Patches/Ruby19-host-boolean.patch') }}
+
+      - name: Bootstrap native iOS dependencies
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if Scripts/ios-engine/bootstrap-native-deps.sh --platform all --verify-only; then
+            echo "Using verified native dependency cache."
+          else
+            Scripts/ios-engine/bootstrap-native-deps.sh --platform all
+          fi
+
+      - name: Save native iOS dependencies
+        if: steps.native-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .build/ios-engine
+          key: ${{ steps.native-cache.outputs.cache-primary-key }}
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build iOS simulator target
+        run: >-
+          xcodebuild -quiet build
+          -project FGplay.xcodeproj
+          -scheme RPGMakerRunnerIOS
+          -configuration Debug
+          -destination 'generic/platform=iOS Simulator'
+          -derivedDataPath "$RUNNER_TEMP/RPGMR-iOS-Simulator"
+          CODE_SIGNING_ALLOWED=NO
+
+      - name: Build unsigned iOS device target
+        run: >-
+          xcodebuild -quiet build
+          -project FGplay.xcodeproj
+          -scheme RPGMakerRunnerIOS
+          -configuration Debug
+          -destination 'generic/platform=iOS'
+          -derivedDataPath "$RUNNER_TEMP/RPGMR-iOS-Device"
+          CODE_SIGNING_ALLOWED=NO
+
+      - name: Compile macOS regression target
+        env:
+          RPGMR_SKIP_HELPER_EMBED: "1"
+        run: >-
+          xcodebuild -quiet build
+          -project FGplay.xcodeproj
+          -scheme AppleLauncher
+          -configuration Debug
+          -destination 'platform=macOS,arch=arm64'
+          -derivedDataPath "$RUNNER_TEMP/RPGMR-macOS"
+          CODE_SIGNING_ALLOWED=NO
+
+      - name: Run iOS foundation tests
+        run: |
+          simulator_id="$(xcrun simctl list devices available | awk '/iPhone/' | grep -Eo '[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}' | tail -1)"
+          test -n "$simulator_id"
+          RPGMR_IOS_TEST_DESTINATION="platform=iOS Simulator,id=$simulator_id" \
+            RPGMR_TEST_RESULTS_ROOT="$RUNNER_TEMP/RPGMR-iOS-Tests" \
+            Scripts/run_ios_foundation_tests.sh
+
+      - name: Run iPhone interface regression tests
+        run: |
+          simulator_id="$(xcrun simctl list devices available | awk '/iPhone/' | grep -Eo '[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}' | tail -1)"
+          test -n "$simulator_id"
+          xcodebuild -quiet test \
+            -project FGplay.xcodeproj \
+            -scheme RPGMakerRunnerIOS \
+            -configuration Debug \
+            -destination "platform=iOS Simulator,id=$simulator_id" \
+            -only-testing:RPGMakerRunnerIOSUITests/IPhoneLibraryParityUITests \
+            -derivedDataPath "$RUNNER_TEMP/RPGMR-iPhone-UI-Tests" \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Run iPad navigation and performance-contract UI tests
+        run: |
+          simulator_id="$(xcrun simctl list devices available | awk '/iPad/' | grep -Eo '[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}' | tail -1)"
+          test -n "$simulator_id"
+          xcodebuild -quiet test \
+            -project FGplay.xcodeproj \
+            -scheme RPGMakerRunnerIOS \
+            -configuration Debug \
+            -destination "platform=iOS Simulator,id=$simulator_id" \
+            -only-testing:RPGMakerRunnerIOSUITests/IPadLibraryPerformanceUITests \
+            -derivedDataPath "$RUNNER_TEMP/RPGMR-iPad-UI-Tests" \
+            CODE_SIGNING_ALLOWED=NO

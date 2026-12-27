@@ -1,0 +1,4 @@
+module FGArchiveReader {
+    header "FGArchiveReader.h"
+    export *
+}

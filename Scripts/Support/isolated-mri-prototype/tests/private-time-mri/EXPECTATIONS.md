@@ -1,0 +1,11 @@
+# Contrato MRI TIME v31 — ajuste de capacidades explícito
+
+Root corrigió la expectativa NKF tras el primer fallo preservado. Archive18 y19 no contienen Init_nkf, tampoco lo contenían en v29; no es regresión de tiempo. No se añade una extensión para hacer pasar la prueba. require_nkf se exige sólo31; en18/19 require debe generar LoadError y se exige exactamente un registro NKF-unavailable sin check NKF-explicit. Recibo separado informa known-package-gap/available=false/isPassingNKFGate=false, nunca PASS NKF legacy. Backlog compatibilidad legacy: valorar paquete NKF real si los juegos lo requieren, fuera de aislamiento TIME.
+
+Exact checks TIME A/B porVM:18=206,19=267,31=268. Modernos exigen charmapUS-ASCII;18 carece de Encoding y sólo observa esa ausencia.31 NKF es required, explícito UTF8 assert y default/guess observaciones. Matriz12filas (epoch0, invierno/verano2024×UTC/fijo/DST/default eliminado), contrato formatterlegacy18 queda separado: %s local se exige; %sUTC/%z/%Z se observan, no pasan adaptación completa.
+
+Se mantienen todos los gates originales STDIO/privateIO/masks/resources/unload. Único paso adicional time-only tras fresh: evals26, hostSTDIO36, masks36, kernel45 enA/B, hostTime47. HostTZUTC0 antesbaseline/capturaENV, hostGMT+7 trasTIMEinit antesRuby; explícitas escrituras de fixture, no restauración que encubra cambios runtime. Inicializador defaultGMT-2/localeC y caller copies freed; time destroy despuésRuby/joins/kernelgate antesdisposeTLS/ENV/zona. Helper original no editado; seam sólo copia congelada.
+
+Primero v31-first-run FAIL permanece íntegro: sólo18A, NKF requeridoausente,206checksTIME,cleanup1,unloadseguro. Cohorte repetida autorizada una sola vez con ajuste de fixture, seisVMserial, stopanteprimerfallo. Sin apps, gameplay o dispositivo.
+
+Revisión después de fallo31: nkf.c137–141 reinit pone outputNULL y -W sólo define input; levanta ArgumentError exacto antes de alcanzar fallback locale. Sólo31 ahora exige esa excepción/mensaje y nunca retorno normal, además del assert explícito-wW y charmap:269checksTIME. La observación vieja no ejercitaba locale. Core, helper y branch18/19 no cambian. La nueva ejecución selecciona --versions31;18/19 se referencian a resultados individuales PASS del recibo anterior globalmente FAIL, sin reetiquetarlo. No nueva VM diagnóstica ni repeticiones18/19.

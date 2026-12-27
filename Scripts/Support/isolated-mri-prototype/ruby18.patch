@@ -1,0 +1,1324 @@
+--- a/hash.c
++++ b/hash.c
+@@ -1859,10 +1859,13 @@
+ #undef environ
+ #define environ my_environ
+ #elif defined(__APPLE__)
++#include "session-environment-ruby.h"
+ #undef environ
+ #define environ (*_NSGetEnviron())
+-#define GET_ENVIRON(e) (e)
+-#define FREE_ENVIRON(e)
++#define GET_ENVIRON(e) rpgmr_ruby_environment_read(&rpgmr_environment_guard, 0)
++#define FREE_ENVIRON(e) rpgmr_ruby_environment_release(&rpgmr_environment_guard)
++#undef getenv
++#define getenv(n) (rpgmr_ruby_environment_read(&rpgmr_environment_guard, (n))[0])
+ #else
+ extern char **environ;
+ #define GET_ENVIRON(e) (e)
+@@ -1899,6 +1902,7 @@
+ env_delete(obj, name)
+     VALUE obj, name;
+ {
++    volatile VALUE rpgmr_environment_guard __attribute__((cleanup(rpgmr_ruby_environment_release))) = Qnil;
+     char *nam, *val;
+ 
+     rb_secure(4);
+@@ -1935,6 +1939,7 @@
+ rb_f_getenv(obj, name)
+     VALUE obj, name;
+ {
++    volatile VALUE rpgmr_environment_guard __attribute__((cleanup(rpgmr_ruby_environment_release))) = Qnil;
+     char *nam, *env;
+ 
+     rb_secure(4);
+@@ -1961,6 +1966,7 @@
+     int argc;
+     VALUE *argv;
+ {
++    volatile VALUE rpgmr_environment_guard __attribute__((cleanup(rpgmr_ruby_environment_release))) = Qnil;
+     VALUE key, if_none;
+     long block_given;
+     char *nam, *env;
+@@ -1999,6 +2005,7 @@
+ int
+ rb_env_path_tainted()
+ {
++    volatile VALUE rpgmr_environment_guard __attribute__((cleanup(rpgmr_ruby_environment_release))) = Qnil;
+     if (path_tainted < 0) {
+ 	path_tainted_p(getenv(PATH_ENV));
+     }
+@@ -2022,6 +2029,7 @@
+ envix(nam)
+     const char *nam;
+ {
++    volatile VALUE rpgmr_environment_guard __attribute__((cleanup(rpgmr_ruby_environment_release))) = Qnil;
+     register int i, len = strlen(nam);
+     char **env;
+ 
+@@ -2040,6 +2048,7 @@
+     const char *name;
+     const char *value;
+ {
++    volatile VALUE rpgmr_environment_guard __attribute__((cleanup(rpgmr_ruby_environment_release))) = Qnil;
+ #if defined(_WIN32)
+     /* The sane way to deal with the environment.
+      * Has these advantages over putenv() & co.:
+@@ -2180,6 +2189,7 @@
+ static VALUE
+ env_keys()
+ {
++    volatile VALUE rpgmr_environment_guard __attribute__((cleanup(rpgmr_ruby_environment_release))) = Qnil;
+     char **env;
+     VALUE ary;
+ 
+@@ -2215,6 +2225,7 @@
+ static VALUE
+ env_values()
+ {
++    volatile VALUE rpgmr_environment_guard __attribute__((cleanup(rpgmr_ruby_environment_release))) = Qnil;
+     VALUE ary;
+     char **env;
+ 
+@@ -2252,6 +2263,7 @@
+     VALUE ehash;
+     int values;
+ {
++    volatile VALUE rpgmr_environment_guard __attribute__((cleanup(rpgmr_ruby_environment_release))) = Qnil;
+     char **env;
+     VALUE ary;
+     long i;
+@@ -2349,6 +2361,7 @@
+ env_select(ehash)
+     VALUE ehash;
+ {
++    volatile VALUE rpgmr_environment_guard __attribute__((cleanup(rpgmr_ruby_environment_release))) = Qnil;
+     VALUE result;
+     char **env;
+ 
+@@ -2397,6 +2410,7 @@
+ static VALUE
+ env_inspect()
+ {
++    volatile VALUE rpgmr_environment_guard __attribute__((cleanup(rpgmr_ruby_environment_release))) = Qnil;
+     char **env;
+     VALUE str, i;
+ 
+@@ -2406,7 +2420,7 @@
+     while (*env) {
+ 	char *s = strchr(*env, '=');
+ 
+-	if (env != environ) {
++	if (env != rpgmr_session_environment_read_entries(DATA_PTR(rpgmr_environment_guard))) {
+ 	    rb_str_buf_cat2(str, ", ");
+ 	}
+ 	if (s) {
+@@ -2428,6 +2442,7 @@
+ static VALUE
+ env_to_a()
+ {
++    volatile VALUE rpgmr_environment_guard __attribute__((cleanup(rpgmr_ruby_environment_release))) = Qnil;
+     char **env;
+     VALUE ary;
+ 
+@@ -2455,6 +2470,7 @@
+ static VALUE
+ env_size()
+ {
++    volatile VALUE rpgmr_environment_guard __attribute__((cleanup(rpgmr_ruby_environment_release))) = Qnil;
+     int i;
+     char **env;
+ 
+@@ -2469,6 +2485,7 @@
+ static VALUE
+ env_empty_p()
+ {
++    volatile VALUE rpgmr_environment_guard __attribute__((cleanup(rpgmr_ruby_environment_release))) = Qnil;
+     char **env;
+ 
+     rb_secure(4);
+@@ -2485,6 +2502,7 @@
+ env_has_key(env, key)
+     VALUE env, key;
+ {
++    volatile VALUE rpgmr_environment_guard __attribute__((cleanup(rpgmr_ruby_environment_release))) = Qnil;
+     char *s;
+ 
+     rb_secure(4);
+@@ -2499,6 +2517,7 @@
+ env_has_value(dmy, value)
+     VALUE dmy, value;
+ {
++    volatile VALUE rpgmr_environment_guard __attribute__((cleanup(rpgmr_ruby_environment_release))) = Qnil;
+     char **env;
+ 
+     rb_secure(4);
+@@ -2524,6 +2543,7 @@
+ env_key(dmy, value)
+     VALUE dmy, value;
+ {
++    volatile VALUE rpgmr_environment_guard __attribute__((cleanup(rpgmr_ruby_environment_release))) = Qnil;
+     char **env;
+     VALUE str;
+ 
+@@ -2559,6 +2579,7 @@
+     int argc;
+     VALUE *argv;
+ {
++    volatile VALUE rpgmr_environment_guard __attribute__((cleanup(rpgmr_ruby_environment_release))) = Qnil;
+     int i;
+     VALUE indexes = rb_ary_new2(argc);
+ 
+@@ -2582,6 +2603,7 @@
+ static VALUE
+ env_to_hash()
+ {
++    volatile VALUE rpgmr_environment_guard __attribute__((cleanup(rpgmr_ruby_environment_release))) = Qnil;
+     char **env;
+     VALUE hash;
+ 
+@@ -2609,6 +2631,7 @@
+ static VALUE
+ env_shift()
+ {
++    volatile VALUE rpgmr_environment_guard __attribute__((cleanup(rpgmr_ruby_environment_release))) = Qnil;
+     char **env;
+ 
+     rb_secure(4);
+--- a/eval.c
++++ b/eval.c
+@@ -1654,6 +1654,15 @@
+     ex = error_handle(ex);
+     ruby_finalize_1();
+     POP_ANCHOR();
++#ifdef RPGMR_PRIVATE_SIGNAL_DOMAIN
++    /* Every timer/worker is joined before handlers lose their VM. A failed
++     * gate leaves the VM allocated for host quarantine, never bulk disposal. */
++    {
++        extern int rpgmr_session_signals_disarm(void);
++        if (rpgmr_session_signals_disarm()) return EXIT_FAILURE;
++    }
++#endif
++
+ 
+     for (nerr = 0; nerr < sizeof(errs) / sizeof(errs[0]); ++nerr) {
+ 	VALUE err = errs[nerr];
+@@ -1661,11 +1670,15 @@
+ 	if (!RTEST(err)) continue;
+ 
+ 	if (rb_obj_is_kind_of(err, rb_eSystemExit)) {
+-	    return sysexit_status(err);
++	    return rpgmr_session_cleanup_result(sysexit_status(err));
+ 	}
+ 	else if (rb_obj_is_kind_of(err, rb_eSignal)) {
+ 	    VALUE sig = rb_iv_get(err, "signo");
++#ifdef RPGMR_PRIVATE_SIGNAL_DOMAIN
++            return rpgmr_session_cleanup_result(128 + NUM2INT(sig));
++#else
+ 	    ruby_default_signal(NUM2INT(sig));
++#endif
+ 	}
+ 	else if (ex == 0) {
+ 	    ex = 1;
+@@ -1675,15 +1688,15 @@
+ #if EXIT_SUCCESS != 0 || EXIT_FAILURE != 1
+     switch (ex) {
+ #if EXIT_SUCCESS != 0
+-      case 0: return EXIT_SUCCESS;
++      case 0: return rpgmr_session_cleanup_result(EXIT_SUCCESS);
+ #endif
+ #if EXIT_FAILURE != 1
+-      case 1: return EXIT_FAILURE;
++      case 1: return rpgmr_session_cleanup_result(EXIT_FAILURE);
+ #endif
+     }
+ #endif
+ 
+-    return ex;
++    return rpgmr_session_cleanup_result(ex);
+ }
+ 
+ static int
+@@ -4199,8 +4212,19 @@
+ 		if (super) {
+ 		    tmp = rb_class_real(RCLASS(klass)->super);
+ 		    if (tmp != super) {
++#ifdef RPGMR_RGSS_LEGACY_RUBY18
++                        /* RGSS1/2 use Ruby 1.8.1 class replacement semantics.
++                         * Create a fresh class: never mutate the old superclass
++                         * or carry its methods/instances into the replacement.
++                         * Preserve the later interpreter's safe-level guard. */
++                        if (ruby_safe_level >= 4) {
++                            rb_raise(rb_eSecurityError, "extending class prohibited");
++                        }
++                        goto rpgmr_legacy_override_class;
++#else
+ 			rb_raise(rb_eTypeError, "superclass mismatch for class %s",
+ 				 rb_id2name(cname));
++#endif
+ 		    }
+ 		    super = 0;
+ 		}
+@@ -4209,6 +4233,9 @@
+ 		}
+ 	    }
+ 	    else {
++#ifdef RPGMR_RGSS_LEGACY_RUBY18
++              rpgmr_legacy_override_class:
++#endif
+ 		if (!super) super = rb_cObject;
+ 		klass = rb_define_class_id(cname, super);
+ 		rb_set_class_path(klass, cbase, rb_id2name(cname));
+@@ -11111,7 +11138,7 @@
+     th->prev->next = th->next;
+     th->next->prev = th->prev;
+ 
+-#if defined(_THREAD_SAFE) || defined(HAVE_SETITIMER)
++#if !defined(RPGMR_SESSION_COOPERATIVE_THREADS) && (defined(_THREAD_SAFE) || defined(HAVE_SETITIMER))
+     /* if this is the last ruby thread, stop timer signals */
+     if (th->next == th->prev && th->next == main_thread) {
+ 	rb_thread_stop_timer();
+@@ -12495,7 +12522,7 @@
+     return th;
+ }
+ 
+-#if defined(HAVE_SETITIMER) || defined(_THREAD_SAFE)
++#if !defined(RPGMR_SESSION_COOPERATIVE_THREADS) && (defined(HAVE_SETITIMER) || defined(_THREAD_SAFE))
+ static int thread_init;
+ #endif
+ 
+@@ -12505,7 +12532,14 @@
+ #define CATCH_VTALRM() signal(SIGVTALRM, catch_timer)
+ #endif
+ 
+-#if defined(_THREAD_SAFE)
++#if defined(RPGMR_SESSION_COOPERATIVE_THREADS)
++/* Use MRI's existing interpreter-tick scheduling without claiming the host's
++ * process-wide ITIMER_VIRTUAL or SIGVTALRM. Keep these ABI entrypoints for
++ * IO/exec callers; no timer exists in this profile. */
++int rb_thread_tick = THREAD_TICK;
++void rb_thread_start_timer(void) {}
++void rb_thread_stop_timer(void) {}
++#elif defined(_THREAD_SAFE)
+ static void
+ catch_timer(sig)
+     int sig;
+@@ -12662,7 +12696,7 @@
+ int rb_thread_tick = THREAD_TICK;
+ #endif
+ 
+-#if defined(HAVE_SETITIMER) || defined(_THREAD_SAFE)
++#if !defined(RPGMR_SESSION_COOPERATIVE_THREADS) && (defined(HAVE_SETITIMER) || defined(_THREAD_SAFE))
+ #define START_TIMER() (thread_init ? (void)0 : rb_thread_start_timer())
+ #define STOP_TIMER() (rb_thread_stop_timer())
+ #else
+--- a/rubysig.h
++++ b/rubysig.h
+@@ -80,7 +80,7 @@
+ RUBY_EXTERN int rb_thread_critical;
+ RUBY_EXTERN int rb_thread_pending;
+ void rb_thread_schedule _((void));
+-#if defined(HAVE_SETITIMER) || defined(_THREAD_SAFE)
++#if !defined(RPGMR_SESSION_COOPERATIVE_THREADS) && (defined(HAVE_SETITIMER) || defined(_THREAD_SAFE))
+ # define CHECK_INTS do {\
+     if (!(rb_prohibit_interrupt || rb_thread_critical)) {\
+ 	if (rb_thread_pending) rb_thread_schedule();\
+--- a/signal.c
++++ b/signal.c
+@@ -319,6 +319,10 @@
+  *     Ouch!
+  */
+ 
++#ifdef RPGMR_PRIVATE_SIGNAL_DOMAIN
++static VALUE rpgmr_session_self_kill(int, const VALUE *, int);
++#endif
++
+ VALUE
+ rb_f_kill(argc, argv)
+     int argc;
+@@ -372,6 +376,10 @@
+ 	}
+ 	break;
+     }
++
++#ifdef RPGMR_PRIVATE_SIGNAL_DOMAIN
++    return rpgmr_session_self_kill(argc, argv, sig);
++#endif
+ 
+     if (sig < 0) {
+ 	sig = -sig;
+@@ -1127,3 +1135,7 @@
+ 
+ #endif /* MACOS_UNUSE_SIGNAL */
+ }
++
++#ifdef RPGMR_PRIVATE_SIGNAL_DOMAIN
++#include "session-ruby-signal-policy.h"
++#endif
+--- a/object.c
++++ b/object.c
+@@ -2767,7 +2767,13 @@
+ 
+     rb_define_method(rb_mKernel, "eql?", rb_obj_equal, 1);
+ 
++#ifdef RPGMR_RGSS_LEGACY_RUBY18
++    /* Object#id is part of RGSS's Ruby 1.8.1 API. Keep its identity semantics
++     * without allocating and logging a deprecation on every sprite update. */
++    rb_define_method(rb_mKernel, "id", rb_obj_id, 0);
++#else
+     rb_define_method(rb_mKernel, "id", rb_obj_id_obsolete, 0);
++#endif
+     rb_define_method(rb_mKernel, "type", rb_obj_type, 0);
+     rb_define_method(rb_mKernel, "class", rb_obj_class, 0);
+     rb_define_method(rb_mKernel, "singleton_class", rb_obj_singleton_class, 0);
+--- a/gc.c
++++ b/gc.c
+@@ -81,7 +81,13 @@
+ #if defined(MSDOS) || defined(__human68k__)
+ #define GC_MALLOC_LIMIT 200000
+ #else
+-#define GC_MALLOC_LIMIT 8000000
++/* 8 MB of string/array growth triggered a full collection about once per
++ * script pass in Essentials games, regardless of free heap slots; while
++ * walking, every Cristal and Uranium collection is malloc-triggered. Once
++ * frees go straight to the session zone and the sweep is lazy, the pause is
++ * the mark of live objects and does not grow with this limit: 32 MB makes
++ * those collections half as frequent for ~16 MB more peak memory. */
++#define GC_MALLOC_LIMIT 32000000
+ #endif
+ #endif
+ 
+@@ -92,6 +98,18 @@
+ static void run_final();
+ static VALUE nomem_error;
+ static void garbage_collect();
++
++/* Why the next garbage_collect() runs, printed on its RPGMR_GC stderr line.
++ * Callers set it just before collecting; garbage_collect() resets it, so a
++ * plain rb_gc() (GC.start, finalizers, EMFILE retries) reports "explicit". */
++#define RPGMR_GC_EXPLICIT 0
++#define RPGMR_GC_FREELIST 1
++#define RPGMR_GC_MALLOC 2
++#define RPGMR_GC_NOMEM 3
++#define RPGMR_GC_FREEZE 4
++static int rpgmr_gc_reason = RPGMR_GC_EXPLICIT;
++#include <stdint.h>
++static void rpgmr_lazy_sweep_observed(int all, uint64_t deadline);
+ 
+ int ruby_gc_stress = 0;
+ 
+@@ -161,10 +179,12 @@
+     if (size == 0) size = 1;
+ 
+     if (ruby_gc_stress || (malloc_increase+size) > malloc_limit) {
++	rpgmr_gc_reason = RPGMR_GC_MALLOC;
+ 	garbage_collect();
+     }
+     RUBY_CRITICAL(mem = malloc(size));
+     if (!mem) {
++	rpgmr_gc_reason = RPGMR_GC_NOMEM;
+ 	garbage_collect();
+ 	RUBY_CRITICAL(mem = malloc(size));
+ 	if (!mem) {
+@@ -203,6 +223,7 @@
+     if (ruby_gc_stress) garbage_collect();
+     RUBY_CRITICAL(mem = realloc(ptr, size));
+     if (!mem) {
++	rpgmr_gc_reason = RPGMR_GC_NOMEM;
+ 	garbage_collect();
+ 	RUBY_CRITICAL(mem = realloc(ptr, size));
+ 	if (!mem) {
+@@ -376,7 +397,37 @@
+ static int heap_slots = HEAP_MIN_SLOTS;
+ 
+ #define FREE_MIN  4096
++
++/* RPG Maker games keep ~1.5 M live objects (mostly parsed script nodes) and
++ * allocate quickly. Leaving only 20 % of the heap free after a collection made
++ * full stop-the-world pauses recur every 0.7-4 s on iPhone (70-90 ms each).
++ * A 40 % target costs ~25 MB on such a heap and makes collections roughly
++ * 2.7x rarer; the pause itself grows only by the extra sweep. */
++#ifndef RPGMR_GC_FREE_RATIO
++#define RPGMR_GC_FREE_RATIO 0.40
++#endif
+ 
++/* Free cells handed out since the last collection, for rpgmr_session_gc_pressure. */
++static unsigned long rpgmr_free_cells_left = 0;
++static unsigned long rpgmr_free_cells_after_gc = 0;
++/* Results of the last sweep, for the RPGMR_GC line. */
++static unsigned long rpgmr_gc_live = 0, rpgmr_gc_freed = 0, rpgmr_gc_garbage = 0;
++static int rpgmr_gc_heaps_added = 0;
++
++/* Lazy sweep. Freeing ~2 M heap slots was half of every stop-the-world
++ * pause, so an allocation-triggered collection only marks: rb_newobj sweeps
++ * slices on demand and Graphics.update spends a small budget per frame
++ * (rpgmr_session_gc_sweep_step) until every heap is swept. Explicit
++ * collections (GC.start, transitions) still sweep at once. The pending sweep
++ * is always finished before the next mark, ObjectSpace iteration, _id2ref and
++ * exit finalizers, because unswept dead objects still look alive. */
++static int rpgmr_sweeping = 0;
++static int rpgmr_lazy_sweep_disabled = 0;
++static int rpgmr_sweep_heap = 0, rpgmr_sweep_end = 0;
++static RVALUE *rpgmr_sweep_p = 0;
++static RVALUE *rpgmr_sweep_final = 0;
++static unsigned long rpgmr_sweep_live, rpgmr_sweep_freed, rpgmr_sweep_free_min, rpgmr_sweep_malloc;
++
+ static RVALUE *himem, *lomem;
+ 
+ static void
+@@ -421,10 +472,15 @@
+ 	break;
+     }
+     pend = p + heap_slots;
++    rpgmr_free_cells_left += (unsigned long)(pend - p);
++    rpgmr_free_cells_after_gc += (unsigned long)(pend - p);
+     if (lomem == 0 || lomem > p) lomem = p;
+     if (himem < pend) himem = pend;
+     heaps_used++;
+-    heap_slots *= 1.8;
++    /* Smaller geometric steps limit overshoot: every spare cell is scanned
++     * during a full collection. The free-space target (RPGMR_GC_FREE_RATIO)
++     * decides how many heaps a collection adds; this is not a RAM limit. */
++    heap_slots *= 1.25;
+     if (heap_slots <= 0) heap_slots = HEAP_MIN_SLOTS;
+ 
+     while (p < pend) {
+@@ -450,10 +506,16 @@
+     if (during_gc)
+ 	rb_bug("object allocation during garbage collection phase");
+ 
+-    if (ruby_gc_stress || !freelist) garbage_collect();
++    if (!freelist && rpgmr_sweeping) rpgmr_lazy_sweep_observed(0, 0);
++    if (ruby_gc_stress || !freelist) {
++	rpgmr_gc_reason = RPGMR_GC_FREELIST;
++	garbage_collect();
++	if (!freelist && rpgmr_sweeping) rpgmr_lazy_sweep_observed(0, 0);
++    }
+ 
+     obj = (VALUE)freelist;
+     freelist = freelist->as.free.next;
++    if (rpgmr_free_cells_left) rpgmr_free_cells_left--;
+     MEMZERO((void*)obj, RVALUE, 1);
+ #ifdef GC_DEBUG
+     RANY(obj)->file = ruby_sourcefile;
+@@ -581,7 +643,9 @@
+     return ret;
+ }
+ 
+-#define MARK_STACK_MAX 1024
++/* 1024 entries overflowed on deep script graphs and fell back to gc_mark_all,
++ * a rescan of the whole heap. 64 Ki entries (512 KiB, static) avoid it. */
++#define MARK_STACK_MAX 65536
+ static VALUE mark_stack[MARK_STACK_MAX];
+ static VALUE *mark_stack_ptr;
+ static int mark_stack_overflow;
+@@ -663,7 +727,9 @@
+ static void
+ gc_mark_rest()
+ {
+-    VALUE tmp_arry[MARK_STACK_MAX];
++    /* Static: collections never nest (during_gc) and 512 KiB would not fit
++     * comfortably on the RGSS worker stack. */
++    static VALUE tmp_arry[MARK_STACK_MAX];
+     VALUE *p;
+ 
+     p = (mark_stack_ptr - mark_stack) + tmp_arry;
+@@ -721,23 +787,24 @@
+     mark_locations_array(start,n);
+ }
+ 
+-static int
+-mark_entry(key, value, lev)
+-    ID key;
+-    VALUE value;
+-    int lev;
+-{
+-    gc_mark(value, lev);
+-    return ST_CONTINUE;
+-}
+-
+ static void
+ mark_tbl(tbl, lev)
+     st_table *tbl;
+     int lev;
+ {
++    int bin;
++    st_table_entry *entry;
++
+     if (!tbl) return;
+-    st_foreach(tbl, mark_entry, lev);
++    /* These marking callbacks only return ST_CONTINUE. Keep exactly the same
++     * bin/chain order without the general mutating-iterator callback dispatch.
++     * Do not skip num_entries == 0: safe-deletion tombstones still have bins.
++     */
++    for (bin = 0; bin < tbl->num_bins; ++bin) {
++        for (entry = tbl->bins[bin]; entry; entry = entry->next) {
++            gc_mark(entry->record, lev);
++        }
++    }
+ }
+ 
+ void
+@@ -747,22 +814,24 @@
+     mark_tbl(tbl, 0);
+ }
+ 
+-static int
+-mark_key(key, value, lev)
+-    VALUE key, value;
+-    int lev;
+-{
+-    gc_mark(key, lev);
+-    return ST_CONTINUE;
+-}
+-
+ static void
+ mark_set(tbl, lev)
+     st_table *tbl;
+     int lev;
+ {
++    int bin;
++    st_table_entry *entry;
++
+     if (!tbl) return;
+-    st_foreach(tbl, mark_key, lev);
++    /* These marking callbacks only return ST_CONTINUE. Keep exactly the same
++     * bin/chain order without the general mutating-iterator callback dispatch.
++     * Do not skip num_entries == 0: safe-deletion tombstones still have bins.
++     */
++    for (bin = 0; bin < tbl->num_bins; ++bin) {
++        for (entry = tbl->bins[bin]; entry; entry = entry->next) {
++            gc_mark(entry->key, lev);
++        }
++    }
+ }
+ 
+ void
+@@ -772,24 +841,27 @@
+     mark_set(tbl, 0);
+ }
+ 
+-static int
+-mark_keyvalue(key, value, lev)
+-    VALUE key;
+-    VALUE value;
+-    int lev;
+-{
+-    gc_mark(key, lev);
+-    gc_mark(value, lev);
+-    return ST_CONTINUE;
+-}
+-
+ static void
+ mark_hash(tbl, lev)
+     st_table *tbl;
+     int lev;
+ {
++    int bin;
++    st_table_entry *entry;
++
+     if (!tbl) return;
+-    st_foreach(tbl, mark_keyvalue, lev);
++    /* These marking callbacks only return ST_CONTINUE. Keep exactly the same
++     * bin/chain order without the general mutating-iterator callback dispatch.
++     * Do not skip num_entries == 0: safe-deletion tombstones still have bins.
++     */
++    for (bin = 0; bin < tbl->num_bins; ++bin) {
++        for (entry = tbl->bins[bin]; entry; entry = entry->next) {
++            VALUE key = entry->key;
++            VALUE value = entry->record;
++            gc_mark(key, lev);
++            gc_mark(value, lev);
++        }
++    }
+ }
+ 
+ void
+@@ -1113,6 +1185,20 @@
+     freelist = p;
+ }
+ 
++/* True when p lies where the pending lazy sweep has not reached yet. Such a
++ * cell must not go on the free list now: the sweep would list it again. */
++static int
++rpgmr_cell_unswept(RVALUE *p)
++{
++    int i;
++
++    for (i = rpgmr_sweep_heap; rpgmr_sweeping && i < rpgmr_sweep_end; i++) {
++	RVALUE *start = i == rpgmr_sweep_heap ? rpgmr_sweep_p : heaps[i].slot;
++	if (p >= start && p < heaps[i].slot + heaps[i].limit) return 1;
++    }
++    return 0;
++}
++
+ static void
+ finalize_list(p)
+     RVALUE *p;
+@@ -1121,7 +1207,10 @@
+ 	RVALUE *tmp = p->as.free.next;
+ 	run_final((VALUE)p);
+ 	if (!FL_TEST(p, FL_SINGLETON)) { /* not freeing page */
+-	    add_freelist(p);
++	    /* A finalizer may have started a lazy sweep: leave cells it has
++	     * not reached empty and unmarked so it frees them once. */
++	    if (rpgmr_cell_unswept(p)) p->as.free.flags = 0;
++	    else add_freelist(p);
+ 	}
+ 	p = tmp;
+     }
+@@ -1148,19 +1237,66 @@
+ 
+ void rb_gc_abort_threads(void);
+ 
++/* gc_sweep's per-slot work over [p, pend); returns the cells it freed. */
++static int
++rpgmr_sweep_slots(RVALUE *p, RVALUE *pend, unsigned long *live_count, RVALUE **final_head)
++{
++    RVALUE *final_list = *final_head;
++    unsigned long live = *live_count;
++    int n = 0;
++    int deferred;
++
++    while (p < pend) {
++	if (!(p->as.basic.flags & FL_MARK)) {
++	    if (p->as.basic.flags) rpgmr_gc_garbage++;
++	    if (p->as.basic.flags &&
++		((deferred = obj_free((VALUE)p)) ||
++		 ((FL_TEST(p, FL_FINALIZE)) && need_call_final))) {
++		if (!deferred) {
++		    p->as.free.flags = T_ZOMBIE;
++		    RDATA(p)->dfree = 0;
++		}
++		p->as.free.flags |= FL_MARK;
++		p->as.free.next = final_list;
++		final_list = p;
++	    }
++	    else {
++		add_freelist(p);
++	    }
++	    n++;
++	}
++	else if (BUILTIN_TYPE(p) == T_ZOMBIE) {
++	    /* objects to be finalized */
++	    /* do nothing remain marked */
++	}
++	else {
++	    RBASIC(p)->flags &= ~FL_MARK;
++	    live++;
++	}
++	p++;
++    }
++    *live_count = live;
++    *final_head = final_list;
++    return n;
++}
++
++static void gc_sweep_finish(unsigned long live, unsigned long freed, unsigned long free_min,
++			    RVALUE *final_list, unsigned long malloc_used, int lazy, int may_finalize);
++
+ static void
+-gc_sweep()
++gc_sweep(int lazy)
+ {
+     RVALUE *p, *pend, *final_list;
+     int freed = 0;
+     int i;
+     unsigned long live = 0;
+     unsigned long free_min = 0;
++    unsigned long malloc_used;
+ 
+     for (i = 0; i < heaps_used; i++) {
+         free_min += heaps[i].limit;
+     }
+-    free_min = free_min * 0.2;
++    free_min = free_min * RPGMR_GC_FREE_RATIO;
+     if (free_min < FREE_MIN)
+         free_min = FREE_MIN;
+ 
+@@ -1185,41 +1321,31 @@
+     freelist = 0;
+     final_list = deferred_final_list;
+     deferred_final_list = 0;
++    rpgmr_gc_garbage = 0;
++    malloc_used = malloc_increase;
++    malloc_increase = 0;
++    if (lazy) {
++	/* Empty heaps are only released by full sweeps, so the heap indices
++	 * stay stable until the lazy sweep finishes. */
++	rpgmr_sweep_final = final_list;
++	rpgmr_sweep_heap = 0;
++	rpgmr_sweep_end = heaps_used;
++	rpgmr_sweep_p = heaps[0].slot;
++	rpgmr_sweep_live = rpgmr_sweep_freed = 0;
++	rpgmr_sweep_free_min = free_min;
++	rpgmr_sweep_malloc = malloc_used;
++	rpgmr_free_cells_left = rpgmr_free_cells_after_gc = 0;
++	rpgmr_sweeping = 1;
++	during_gc = 0;
++	return;
++    }
+     for (i = 0; i < heaps_used; i++) {
+-	int n = 0;
++	int n;
+ 	RVALUE *free = freelist;
+ 	RVALUE *final = final_list;
+-	int deferred;
+ 
+ 	p = heaps[i].slot; pend = p + heaps[i].limit;
+-	while (p < pend) {
+-	    if (!(p->as.basic.flags & FL_MARK)) {
+-		if (p->as.basic.flags &&
+-		    ((deferred = obj_free((VALUE)p)) ||
+-		     ((FL_TEST(p, FL_FINALIZE)) && need_call_final))) {
+-		    if (!deferred) {
+-			p->as.free.flags = T_ZOMBIE;
+-			RDATA(p)->dfree = 0;
+-		    }
+-		    p->as.free.flags |= FL_MARK;
+-		    p->as.free.next = final_list;
+-		    final_list = p;
+-		}
+-		else {
+-		    add_freelist(p);
+-		}
+-		n++;
+-	    }
+-	    else if (BUILTIN_TYPE(p) == T_ZOMBIE) {
+-		/* objects to be finalized */
+-		/* do nothing remain marked */
+-	    }
+-	    else {
+-		RBASIC(p)->flags &= ~FL_MARK;
+-		live++;
+-	    }
+-	    p++;
+-	}
++	n = rpgmr_sweep_slots(p, pend, &live, &final_list);
+ 	if (n == heaps[i].limit && freed > free_min) {
+ 	    RVALUE *pp;
+ 
+@@ -1233,20 +1359,36 @@
+ 	    freed += n;
+ 	}
+     }
+-    if (malloc_increase > malloc_limit) {
+-	malloc_limit += (malloc_increase - malloc_limit) * (double)live / (live + freed);
++    gc_sweep_finish(live, freed, free_min, final_list, malloc_used, 0, 1);
++}
++
++static void
++gc_sweep_finish(unsigned long live, unsigned long freed, unsigned long free_min,
++		RVALUE *final_list, unsigned long malloc_used, int lazy, int may_finalize)
++{
++    if (malloc_used > malloc_limit) {
++	malloc_limit += (malloc_used - malloc_limit) * (double)live / (live + freed);
+ 	if (malloc_limit < GC_MALLOC_LIMIT) malloc_limit = GC_MALLOC_LIMIT;
+     }
+-    malloc_increase = 0;
+-    if (freed < free_min) {
++    /* A lazy sweep counted its cells as it went; some are already used. */
++    if (!lazy) rpgmr_free_cells_left = rpgmr_free_cells_after_gc = freed;
++    rpgmr_gc_live = live;
++    rpgmr_gc_freed = freed;
++    rpgmr_gc_heaps_added = heaps_used;
++    /* Reach the free-space target now instead of one heap per collection. */
++    while (freed < free_min) {
++	int before = heaps_used;
+ 	add_heap();
++	if (heaps_used == before) break;
++	freed += heaps[heaps_used - 1].limit;
+     }
++    rpgmr_gc_heaps_added = heaps_used - rpgmr_gc_heaps_added;
+     during_gc = 0;
+ 
+     /* clear finalization list */
+     if (final_list) {
+ 	deferred_final_list = final_list;
+-	if (!freelist && !rb_thread_critical) {
++	if (!freelist && !rb_thread_critical && may_finalize) {
+ 	    rb_gc_finalize_deferred();
+ 	}
+ 	else {
+@@ -1264,7 +1406,14 @@
+ rb_gc_force_recycle(p)
+     VALUE p;
+ {
++    if (rpgmr_cell_unswept(RANY(p))) {
++	RANY(p)->as.free.flags = 0;
++	return;
++    }
+     add_freelist(RANY(p));
++    /* Block exits recycle their variable maps; credit them back so the
++     * pressure estimate does not saturate long before the heap is used. */
++    if (rpgmr_free_cells_left < rpgmr_free_cells_after_gc) rpgmr_free_cells_left++;
+ }
+ 
+ static inline void
+@@ -1453,15 +1602,106 @@
+ int rb_setjmp (rb_jmp_buf);
+ #endif /* __human68k__ or DJGPP */
+ #endif /* __GNUC__ */
++
++#include "session-gc-observer.h"
++#include <stdint.h>
++
++/* The collection whose sweep is being reported. */
++static int rpgmr_cycle_reason, rpgmr_cycle_steps;
++static uint64_t rpgmr_cycle_began, rpgmr_cycle_pause, rpgmr_cycle_cpu, rpgmr_cycle_sweep;
++static unsigned long rpgmr_cycle_malloc;
++
++/* One stderr line per collection once its sweep is done (the session pipe
++ * ends in the game's native-runtime.log). t is CLOCK_UPTIME_RAW seconds, the
++ * clock of the frame-incident "time" field. ms and cpu_ms are the
++ * stop-the-world pause; sweep_ms is the sweep, spread over `steps` slices
++ * when lazy (steps=0: swept inside the pause). */
++static void
++rpgmr_gc_report()
++{
++    static const char *const names[] = {
++	"explicit", "freelist", "malloc", "nomem", "freeze"
++    };
++    unsigned long slots = 0;
++    char line[288];
++    int i;
++
++    for (i = 0; i < heaps_used; i++) slots += heaps[i].limit;
++    /* One write per line: the session pipe is drained in chunks, and an
++     * unbuffered fprintf writes each conversion separately. */
++    snprintf(line, sizeof(line), "RPGMR_GC reason=%s t=%.3f ms=%.1f sweep_ms=%.1f steps=%d "
++	     "cpu_ms=%.1f live=%lu garbage=%lu free=%lu slots=%lu heaps=%d added=%d "
++	     "malloc_kb=%lu limit_kb=%lu\n",
++	     names[rpgmr_cycle_reason], rpgmr_cycle_began / 1e9, rpgmr_cycle_pause / 1e6,
++	     rpgmr_cycle_sweep / 1e6, rpgmr_cycle_steps, rpgmr_cycle_cpu / 1e6,
++	     rpgmr_gc_live, rpgmr_gc_garbage, rpgmr_gc_freed, slots, heaps_used,
++	     rpgmr_gc_heaps_added, rpgmr_cycle_malloc / 1024, malloc_limit / 1024);
++    fputs(line, stderr);
++}
++
++/* Slots per lazy-sweep slice: about 0.05 ms between deadline checks. */
++#define RPGMR_SWEEP_SLICE 4096
++
++/* Sweeps the pending heaps until a cell is free (deadline 0), the deadline
++ * passes, or, with all, to the end. all also defers finalizers: it runs
++ * before a mark or a heap walk, where Ruby code must not run. */
++static void
++rpgmr_lazy_sweep(int all, uint64_t deadline)
++{
++    uint64_t began;
++
++    if (!rpgmr_sweeping || during_gc) return;
++    began = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
++    during_gc++;
++    rpgmr_cycle_steps++;
++    while (rpgmr_sweep_heap < rpgmr_sweep_end) {
++	RVALUE *heap_end = heaps[rpgmr_sweep_heap].slot + heaps[rpgmr_sweep_heap].limit;
++	RVALUE *pend = heap_end - rpgmr_sweep_p > RPGMR_SWEEP_SLICE ?
++	    rpgmr_sweep_p + RPGMR_SWEEP_SLICE : heap_end;
++	int n = rpgmr_sweep_slots(rpgmr_sweep_p, pend, &rpgmr_sweep_live, &rpgmr_sweep_final);
++
++	rpgmr_sweep_freed += n;
++	rpgmr_free_cells_left += n;
++	rpgmr_free_cells_after_gc += n;
++	if (pend < heap_end) rpgmr_sweep_p = pend;
++	else if (++rpgmr_sweep_heap < rpgmr_sweep_end) rpgmr_sweep_p = heaps[rpgmr_sweep_heap].slot;
++	if (!all && (deadline ? clock_gettime_nsec_np(CLOCK_UPTIME_RAW) >= deadline : freelist != 0))
++	    break;
++    }
++    rpgmr_cycle_sweep += clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - began;
++    if (rpgmr_sweep_heap < rpgmr_sweep_end) {
++	during_gc = 0;
++	return;
++    }
++    rpgmr_sweeping = 0;
++    gc_sweep_finish(rpgmr_sweep_live, rpgmr_sweep_freed, rpgmr_sweep_free_min,
++		    rpgmr_sweep_final, rpgmr_sweep_malloc, 1, !all);
++    rpgmr_sweep_final = 0;
++    rpgmr_gc_report();
++}
+ 
++/* A slice outside garbage_collect is collector time too: report it. */
+ static void
++rpgmr_lazy_sweep_observed(int all, uint64_t deadline)
++{
++    RPGMR_OBSERVE_GC();
++    rpgmr_lazy_sweep(all, deadline);
++}
++
++static void
+ garbage_collect()
+ {
++    RPGMR_OBSERVE_GC();
+     struct gc_list *list;
+     struct FRAME * volatile frame; /* gcc 2.7.2.3 -O2 bug??  */
+     jmp_buf save_regs_gc_mark;
++    int reason = rpgmr_gc_reason;
++    int lazy;
++    uint64_t began, marked, cpu_began, ended;
++    unsigned long malloc_before = malloc_increase;
+     SET_STACK_END;
+ 
++    rpgmr_gc_reason = RPGMR_GC_EXPLICIT;
+ #ifdef HAVE_NATIVETHREAD
+     if (!is_ruby_native_thread()) {
+ 	rb_bug("cross-thread violation on rb_gc()");
+@@ -1474,6 +1714,10 @@
+ 	return;
+     }
+     if (during_gc) return;
++    began = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
++    cpu_began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID);
++    /* Unswept dead objects still look alive to the conservative marker. */
++    if (rpgmr_sweeping) rpgmr_lazy_sweep(1, 0);
+     during_gc++;
+ 
+     init_mark_stack();
+@@ -1550,7 +1794,24 @@
+ 	rb_gc_abort_threads();
+     } while (!MARK_STACK_EMPTY);
+ 
+-    gc_sweep();
++    marked = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
++    /* Only allocation-triggered collections land mid-game; explicit ones
++     * (GC.start, transitions) and low-memory retries sweep at once. */
++    lazy = (reason == RPGMR_GC_FREELIST || reason == RPGMR_GC_MALLOC) &&
++	!rpgmr_lazy_sweep_disabled;
++    rpgmr_cycle_reason = reason;
++    rpgmr_cycle_began = began;
++    rpgmr_cycle_malloc = malloc_before;
++    rpgmr_cycle_steps = 0;
++    rpgmr_cycle_sweep = 0;
++    gc_sweep(lazy);
++    ended = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
++    rpgmr_cycle_pause = ended - began;
++    rpgmr_cycle_cpu = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - cpu_began;
++    if (!lazy) {
++	rpgmr_cycle_sweep = ended - marked;
++	rpgmr_gc_report();
++    }
+ }
+ 
+ void
+@@ -1560,6 +1821,47 @@
+     rb_gc_finalize_deferred();
+ }
+ 
++/* Graphics.update spends up to budget_ms of each frame on a pending lazy
++ * sweep, so it ends long before the next collection would have to finish it
++ * inside its pause. */
++__attribute__((visibility("default")))
++void
++rpgmr_session_gc_sweep_step(double budget_ms)
++{
++    if (rpgmr_sweeping && budget_ms > 0)
++	rpgmr_lazy_sweep_observed(0, clock_gettime_nsec_np(CLOCK_UPTIME_RAW) +
++				  (uint64_t)(budget_ms * 1e6));
++}
++
++/* rb_gc() labelled for the RPGMR_GC line: why is RPGMR_GC_FREEZE when the
++ * graphics binding collects during a Graphics.freeze transition. */
++__attribute__((visibility("default")))
++void
++rpgmr_session_gc_collect(int why)
++{
++    rpgmr_gc_reason = why == RPGMR_GC_FREEZE ? why : RPGMR_GC_EXPLICIT;
++    rb_gc();
++}
++
++/* 0 right after a collection, 1 when the next allocation will collect. The
++ * graphics binding collects while the screen is frozen for a transition when
++ * this is high, so the pause is invisible instead of landing mid-walk. */
++__attribute__((visibility("default")))
++double
++rpgmr_session_gc_pressure()
++{
++    double heap = 0, heap_malloc = 0;
++    /* A collection just ran; its sweep is still counting the free cells. */
++    if (rpgmr_free_cells_after_gc && !rpgmr_sweeping)
++	heap = 1.0 - (double)rpgmr_free_cells_left / (double)rpgmr_free_cells_after_gc;
++    if (heap < 0) heap = 0;
++    if (heap > 1) heap = 1;
++    if (malloc_limit)
++	heap_malloc = (double)malloc_increase / (double)malloc_limit;
++    if (heap_malloc > 1) heap_malloc = 1;
++    return heap > heap_malloc ? heap : heap_malloc;
++}
++
+ /*
+  *  call-seq:
+  *     GC.start                     => nil
+@@ -1688,7 +1990,7 @@
+ }
+ 
+ static VALUE
+-os_obj_of(of)
++os_obj_of_body(of)
+     VALUE of;
+ {
+     int i;
+@@ -1726,6 +2028,25 @@
+     return INT2FIX(n);
+ }
+ 
++static VALUE
++os_obj_of_done(ignored)
++    VALUE ignored;
++{
++    rpgmr_lazy_sweep_disabled--;
++    return Qnil;
++}
++
++/* Unswept dead objects must not be yielded, and a collection started by the
++ * block must not leave unswept heaps behind this walk. */
++static VALUE
++os_obj_of(of)
++    VALUE of;
++{
++    rpgmr_lazy_sweep(1, 0);
++    rpgmr_lazy_sweep_disabled++;
++    return rb_ensure(os_obj_of_body, of, os_obj_of_done, Qnil);
++}
++
+ /*
+  *  call-seq:
+  *     ObjectSpace.each_object([module]) {|obj| ... } => fixnum
+@@ -1980,6 +2301,9 @@
+     RVALUE *p, *pend;
+     RVALUE *final_list = 0;
+     int i;
++
++    rpgmr_lazy_sweep(1, 0);
++    rpgmr_lazy_sweep_disabled++;
+ 
+     /* run finalizers */
+     if (need_call_final) {
+@@ -2055,6 +2379,7 @@
+     int type;
+ 
+     rb_secure(4);
++    rpgmr_lazy_sweep(1, 0);	/* a dead, unswept object is not recycled yet */
+     p0 = ptr = NUM2ULONG(objid);
+     if (ptr == Qtrue) return Qtrue;
+     if (ptr == Qfalse) return Qfalse;
+--- a/st.h
++++ b/st.h
+@@ -22,6 +22,17 @@
+ #define ST_DATA_T_DEFINED
+ 
+ typedef struct st_table st_table;
++
++/* Shared internal layout for read-only GC traversal; ABI unchanged. */
++typedef struct st_table_entry st_table_entry;
++
++struct st_table_entry {
++    unsigned int hash;
++    st_data_t key;
++    st_data_t record;
++    st_table_entry *next;
++};
++
+ 
+ struct st_hash_type {
+     int (*compare)();
+--- a/st.c
++++ b/st.c
+@@ -11,15 +11,6 @@
+ #include <string.h>
+ #include <limits.h>
+ #include "st.h"
+-
+-typedef struct st_table_entry st_table_entry;
+-
+-struct st_table_entry {
+-    unsigned int hash;
+-    st_data_t key;
+-    st_data_t record;
+-    st_table_entry *next;
+-};
+ 
+ #define ST_DEFAULT_MAX_DENSITY 5
+ #define ST_DEFAULT_INIT_TABLE_SIZE 11
+--- a/re.c
++++ b/re.c
+@@ -1491,27 +1491,64 @@
+     return (VALUE)re;
+ }
+ 
+-static int case_cache;
+-static int kcode_cache;
+-static VALUE reg_cache;
++/* RPGMR: rb_reg_regcomp compiles the String patterns of sub, gsub, scan,
++ * split, start_with?, end_with? and String#match. Stock 1.8 kept only the
++ * Regexp it returned last, so scripts that alternate patterns every frame
++ * (Pokemon Essentials) compiled and freed one per call, and each compile's
++ * buffers counted toward the malloc-triggered collections. Keep the last
++ * REG_CACHE_SIZE compiles, replaced in turn, each with the $= and $KCODE
++ * state it was compiled under. The entry returned last answers exactly as
++ * the single stock entry did; an older one stands in for a new compile, so
++ * it answers only when it has the taint a new compile would get. */
++#define REG_CACHE_SIZE 64
++static int case_cache[REG_CACHE_SIZE];
++static int kcode_cache[REG_CACHE_SIZE];
++static VALUE reg_cache[REG_CACHE_SIZE];
++static int reg_cache_last, reg_cache_next;
+ 
++static int
++reg_cache_match(i, str)
++    int i;
++    VALUE str;
++{
++    VALUE re = reg_cache[i];
++
++    return re && RREGEXP(re)->len == RSTRING(str)->len
++	&& case_cache[i] == ruby_ignorecase
++	&& kcode_cache[i] == reg_kcode
++	&& memcmp(RREGEXP(re)->str, RSTRING(str)->ptr, RSTRING(str)->len) == 0;
++}
++
+ VALUE
+ rb_reg_regcomp(str)
+     VALUE str;
+ {
+     volatile VALUE save_str = str;
+-    if (reg_cache && RREGEXP(reg_cache)->len == RSTRING(str)->len
+-	&& case_cache == ruby_ignorecase
+-	&& kcode_cache == reg_kcode
+-	&& memcmp(RREGEXP(reg_cache)->str, RSTRING(str)->ptr, RSTRING(str)->len) == 0)
+-	return reg_cache;
++    VALUE re;
++    int i, tainted;
+ 
+-    case_cache = ruby_ignorecase;
+-    kcode_cache = reg_kcode;
+-    reg_cache = rb_reg_new(RSTRING(str)->ptr, RSTRING(str)->len, ruby_ignorecase);
+-    OBJ_INFECT(reg_cache, str);
++    if (reg_cache_match(reg_cache_last, str))
++	return reg_cache[reg_cache_last];
++
++    /* rb_reg_s_alloc taints at $SAFE >= 3, OBJ_INFECT after a tainted str. */
++    tainted = OBJ_TAINTED(str) || rb_safe_level() >= 3;
++    for (i = 0; i < REG_CACHE_SIZE; i++) {
++	if (reg_cache_match(i, str) && !OBJ_TAINTED(reg_cache[i]) == !tainted) {
++	    reg_cache_last = i;
++	    return reg_cache[i];
++	}
++    }
++
++    re = rb_reg_new(RSTRING(str)->ptr, RSTRING(str)->len, ruby_ignorecase);
++    OBJ_INFECT(re, str);
++    i = reg_cache_next;
++    reg_cache_next = (i + 1) % REG_CACHE_SIZE;
++    case_cache[i] = ruby_ignorecase;
++    kcode_cache[i] = reg_kcode;
++    reg_cache[i] = re;
++    reg_cache_last = i;
+     RB_GC_GUARD(save_str);
+-    return reg_cache;
++    return re;
+ }
+ 
+ static int
+@@ -2406,6 +2443,8 @@
+ void
+ Init_Regexp()
+ {
++    int i;
++
+     rb_eRegexpError = rb_define_class("RegexpError", rb_eStandardError);
+ 
+     re_set_casetable(casetable);
+@@ -2462,7 +2501,8 @@
+     rb_define_const(rb_cRegexp, "EXTENDED", INT2FIX(RE_OPTION_EXTENDED));
+     rb_define_const(rb_cRegexp, "MULTILINE", INT2FIX(RE_OPTION_MULTILINE));
+ 
+-    rb_global_variable(&reg_cache);
++    for (i = 0; i < REG_CACHE_SIZE; i++)
++	rb_global_variable(&reg_cache[i]);
+ 
+     rb_cMatch  = rb_define_class("MatchData", rb_cObject);
+     rb_define_global_const("MatchingData", rb_cMatch);
+--- a/string.c
++++ b/string.c
+@@ -4986,7 +4986,49 @@
+ 		          rb_str_substr(str, pos+RSTRING(sep)->len,
+ 					     RSTRING(str)->len-pos-RSTRING(sep)->len));
+ }
++
++/* RPGMR: start_with? and end_with? quote their String argument, compile it
++ * (through rb_reg_regcomp) and search, so every call allocated a quoted
++ * String, a MatchData with its registers and a shared copy of str, then
++ * threw them away when it restored $~. Pokemon Essentials scripts and the
++ * engine's path helpers call them thousands of times per second. When the
++ * regex path can only find the argument's bytes at that exact position,
++ * compare them directly instead. The regex path stays for $= (ignorecase),
++ * for an argument the compiler would reject (it ends inside a $KCODE
++ * multibyte character, or is long enough to make the pattern too big;
++ * both raise ArgumentError), for one with a 0xff byte inside a multibyte
++ * character (compiled patterns use 0xff as an escape mark and only add one
++ * before single-byte 0xff, so the regex path misreads those), and for an
++ * end_with? suffix whose start the $KCODE start-position adjustment would
++ * move (it starts mid-character). The fast path no longer compiles the
++ * argument, so it leaves the String pattern cache of rb_reg_regcomp as it
++ * was. */
++#define AFFIX_DIRECT_MAX 16384
+ 
++int re_mbc_startpos _((const char *, int, int, int));
++
++static int
++affix_direct_p(affix)
++    VALUE affix;
++{
++    const unsigned char *p, *e, *c;
++
++    if (ruby_ignorecase || RSTRING(affix)->len > AFFIX_DIRECT_MAX) return 0;
++    /* rb_reg_search and rb_reg_adjust_startpos switch to the $KCODE
++       tables before matching; use the same ones. */
++    rb_kcode_reset_option();
++    p = (const unsigned char *)RSTRING(affix)->ptr;
++    e = p + RSTRING(affix)->len;
++    while (p < e) {
++	c = p;
++	p += mbclen(*p);
++	while (++c < p && c < e) {
++	    if (*c == 0xff) return 0;
++	}
++    }
++    return p == e;
++}
++
+ /*
+  *  call-seq:
+  *     str.start_with?([prefix]+)   => true or false
+@@ -5010,6 +5052,13 @@
+ 	VALUE prefix = rb_check_string_type(argv[i]);
+ 	if (NIL_P(prefix)) continue;
+ 	if (RSTRING(str)->len < RSTRING(prefix)->len) continue;
++	if (affix_direct_p(prefix)) {
++	    if (RSTRING(prefix)->len == 0 ||
++		memcmp(RSTRING(str)->ptr, RSTRING(prefix)->ptr,
++		       RSTRING(prefix)->len) == 0)
++		return Qtrue;
++	    continue;
++	}
+         pat = get_arg_pat(prefix, &reg);
+ 	if (!reg) rb_match_busy(match = rb_backref_get());
+ 	pos = rb_reg_search(pat, str, 0, 1);
+@@ -5043,6 +5092,18 @@
+ 	VALUE suffix = rb_check_string_type(argv[i]);
+ 	if (NIL_P(suffix)) continue;
+ 	if (RSTRING(str)->len < RSTRING(suffix)->len) continue;
++	if (affix_direct_p(suffix)) {
++	    long len = RSTRING(suffix)->len;
++
++	    if (len == 0) return Qtrue;
++	    pos = RSTRING(str)->len - len;
++	    if (pos == 0 || re_mbc_startpos(RSTRING(str)->ptr, RSTRING(str)->len,
++					    pos, len) == pos) {
++		if (memcmp(RSTRING(str)->ptr + pos, RSTRING(suffix)->ptr, len) == 0)
++		    return Qtrue;
++		continue;
++	    }
++	}
+         pat = get_arg_pat(suffix, &reg);
+ 	if (!reg) rb_match_busy(match = rb_backref_get());
+         pos = rb_reg_adjust_startpos(pat, str, RSTRING(str)->len - RSTRING(suffix)->len, 0);

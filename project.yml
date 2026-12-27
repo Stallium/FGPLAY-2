@@ -1,0 +1,622 @@
+name: FGplay
+options:
+  bundleIdPrefix: com.alvarito.fgplay2
+  createIntermediateGroups: true
+  xcodeVersion: "26.6"
+attributes:
+  LastUpgradeCheck: "2660"
+settings:
+  base:
+    SWIFT_VERSION: 6.0
+    DEVELOPMENT_TEAM: ""
+    GENERATE_INFOPLIST_FILE: YES
+    # Xcode 26 enables App Shortcuts flexible matching for every Swift target,
+    # even when the product contains no AppIntent or AppShortcutsProvider.
+    # Keep the metadata/link pipeline disabled until the app actually ships a
+    # shortcut; otherwise macOS attempts to contact linkd.autoShortcut during
+    # Debug launches and emits misleading XPC registration failures.
+    APP_SHORTCUTS_ENABLE_FLEXIBLE_MATCHING: NO
+    LM_SKIP_METADATA_EXTRACTION: YES
+    ENABLE_ASSISTANT_INTENTS_PROVIDER_VALIDATION: NO
+    # PlayerCore imports this C module, so everything that imports PlayerCore
+    # has to find it.
+    SWIFT_INCLUDE_PATHS: "$(inherited) $(SRCROOT)/Sources/ArchiveReader/include"
+    MARKETING_VERSION: 0.1.0
+    CURRENT_PROJECT_VERSION: 2
+schemes:
+  IOSFoundation:
+    build:
+      targets:
+        IOSFoundationTests: [test]
+    test:
+      config: Debug
+      targets:
+        - name: IOSFoundationTests
+          parallelizable: false
+  AppleLauncher:
+    build:
+      targets:
+        AppleLauncher: all
+    test:
+      config: Debug
+      targets:
+        - name: RPGMakerRunnerTests
+  RPGMakerRunnerIOS:
+    build:
+      targets:
+        RPGMakerRunnerIOS: all
+    test:
+      config: Debug
+      targets:
+        - name: IOSFoundationTests
+        - name: RPGMakerRunnerIOSUITests
+targets:
+  # The only code that talks to the archive library behind .rar and .7z files:
+  # libarchive's readers and liblzma's decoder, the few files they need.
+  ArchiveReader:
+    type: library.static
+    supportedDestinations: [iOS, macOS]
+    deploymentTarget:
+      iOS: "16.0"
+      macOS: "14.0"
+    sources:
+      # Xcode shows a listed header to every target, and the engines have their
+      # own config.h: these are found through HEADER_SEARCH_PATHS only.
+      - path: Sources/ArchiveReader
+        excludes: [config]
+        headerVisibility: project
+      - path: ThirdParty/libarchive/libarchive
+        excludes: ["**/*.h"]
+      - path: ThirdParty/xz/src
+        excludes: ["**/*.h"]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.alvarito.fgplay2.ArchiveReader
+        PRODUCT_NAME: FGArchiveReader
+        IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+        MACOSX_DEPLOYMENT_TARGET: "14.0"
+        CLANG_ENABLE_MODULES: YES
+        GCC_C_LANGUAGE_STANDARD: gnu17
+        HEADER_SEARCH_PATHS:
+          - "$(inherited)"
+          - "$(SRCROOT)/Sources/ArchiveReader/include"
+          - "$(SRCROOT)/Sources/ArchiveReader"
+          - "$(SRCROOT)/Sources/ArchiveReader/config"
+          - "$(SRCROOT)/ThirdParty/libarchive/libarchive"
+          - "$(SRCROOT)/ThirdParty/xz/src/common"
+          - "$(SRCROOT)/ThirdParty/xz/src/liblzma/api"
+          - "$(SRCROOT)/ThirdParty/xz/src/liblzma/common"
+          - "$(SRCROOT)/ThirdParty/xz/src/liblzma/delta"
+          - "$(SRCROOT)/ThirdParty/xz/src/liblzma/lz"
+          - "$(SRCROOT)/ThirdParty/xz/src/liblzma/lzma"
+          - "$(SRCROOT)/ThirdParty/xz/src/liblzma/rangecoder"
+          - "$(SRCROOT)/ThirdParty/xz/src/liblzma/simple"
+        GCC_PREPROCESSOR_DEFINITIONS:
+          - "$(inherited)"
+          - FGPLAY_LIBARCHIVE=1
+          - HAVE_CONFIG_H=1
+          - LZMA_API_STATIC=1
+          - 'PLATFORM_CONFIG_H=\"FGLibarchiveConfig.h\"'
+        USE_HEADERMAP: NO
+        # Unpacking a 2 GB game without optimization takes minutes.
+        GCC_OPTIMIZATION_LEVEL: "2"
+        GCC_SYMBOLS_PRIVATE_EXTERN: YES
+        SKIP_INSTALL: YES
+
+  PlayerCore:
+    type: framework
+    supportedDestinations: [iOS, macOS]
+    deploymentTarget:
+      iOS: "16.0"
+      macOS: "14.0"
+    sources:
+      - Sources/PlayerCore
+    dependencies:
+      - target: ArchiveReader
+        # A static library is not linked into a framework unless asked to.
+        link: true
+      - sdk: CloudKit.framework
+      - sdk: Security.framework
+      # What the archive reader uses from the system.
+      - sdk: libbz2.tbd
+      - sdk: libiconv.tbd
+      - sdk: libz.tbd
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.alvarito.fgplay2.PlayerCore
+        PRODUCT_NAME: PlayerCore
+        GENERATE_INFOPLIST_FILE: YES
+        IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+        MACOSX_DEPLOYMENT_TARGET: "14.0"
+
+  GM8Runtime:
+    type: framework
+    supportedDestinations: [iOS, macOS]
+    deploymentTarget:
+      iOS: "16.0"
+      macOS: "14.0"
+    sources:
+      - path: Sources/GM8Runtime
+        headerVisibility: project
+        excludes:
+          - "Tools/**"
+          - "Public/**"
+      - path: Sources/GM8Runtime/Public
+        headerVisibility: public
+    dependencies:
+      - sdk: Metal.framework
+      - sdk: MetalKit.framework
+      - sdk: QuartzCore.framework
+      - sdk: AVFoundation.framework
+      - sdk: AudioToolbox.framework
+      - sdk: ImageIO.framework
+      - sdk: CoreGraphics.framework
+      - sdk: CoreText.framework
+      - sdk: libz.tbd
+      - sdk: UIKit.framework
+        destinationFilters: [iOS]
+      - sdk: AppKit.framework
+        destinationFilters: [macOS]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.alvarito.fgplay.GM8Runtime
+        PRODUCT_NAME: GM8Runtime
+        GENERATE_INFOPLIST_FILE: YES
+        DEFINES_MODULE: YES
+        CLANG_CXX_LANGUAGE_STANDARD: c++17
+        CLANG_ENABLE_OBJC_ARC: YES
+        CLANG_ENABLE_MODULES: YES
+        # The GML interpreter is unusably slow unoptimized; keep -O2 in Debug too.
+        GCC_OPTIMIZATION_LEVEL: "2"
+        GCC_WARN_UNUSED_FUNCTION: NO
+        IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+        MACOSX_DEPLOYMENT_TARGET: "14.0"
+        SKIP_INSTALL: YES
+
+  CompatibilityKit:
+    type: framework
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources:
+      - Sources/CompatibilityKit
+    dependencies:
+      - target: PlayerCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.alvarito.fgplay2.CompatibilityKit
+        PRODUCT_NAME: CompatibilityKit
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_OBJC_BRIDGING_HEADER: Sources/CompatibilityKit/CompatibilityKit-Bridging-Header.h
+        MACOSX_DEPLOYMENT_TARGET: "14.0"
+
+  HTMLRuntimeKit:
+    type: framework
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources:
+      - Sources/HTMLRuntimeKit
+    dependencies:
+      - target: CompatibilityKit
+      - sdk: GameController.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.alvarito.fgplay2.HTMLRuntimeKit
+        PRODUCT_NAME: HTMLRuntimeKit
+        GENERATE_INFOPLIST_FILE: YES
+        MACOSX_DEPLOYMENT_TARGET: "14.0"
+
+  RGSSRuntimeKit:
+    type: framework
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources:
+      - Sources/RGSSRuntimeKit
+    dependencies:
+      - target: PlayerCore
+      - target: CompatibilityKit
+      - sdk: Security.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.alvarito.fgplay2.RGSSRuntimeKit
+        PRODUCT_NAME: RGSSRuntimeKit
+        GENERATE_INFOPLIST_FILE: YES
+        MACOSX_DEPLOYMENT_TARGET: "14.0"
+
+  AppleLauncher:
+    type: application
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources:
+      - Sources/AppleLauncher
+      - Sources/FGDesignShared
+      - path: Resources
+        excludes:
+          - TurboCertification
+        buildPhase: resources
+      - path: Resources/TurboCertification
+        type: folder
+        buildPhase: resources
+      - path: MacResources/Assets.xcassets
+        buildPhase: resources
+    dependencies:
+      - target: PlayerCore
+      - target: CompatibilityKit
+      - target: HTMLRuntimeKit
+      - target: RGSSRuntimeKit
+      - target: GM8Runtime
+      - sdk: GameController.framework
+    settings:
+      base:
+        # The tests run inside the app: with another identifier they never write to the
+        # preferences of the installed one (Scripts/run_hermetic_tests.sh).
+        FGPLAY_MAC_BUNDLE_ID: com.alvarito.fgplay2.AppleLauncher
+        PRODUCT_BUNDLE_IDENTIFIER: "$(FGPLAY_MAC_BUNDLE_ID)"
+        PRODUCT_NAME: FGplay 2
+        PRODUCT_MODULE_NAME: FGplay
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: MacResources/Info.plist
+        MACOSX_DEPLOYMENT_TARGET: "14.0"
+        INFOPLIST_KEY_CFBundleDisplayName: FGplay 2
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.games
+        INFOPLIST_KEY_NSDocumentsFolderUsageDescription: FGplay necesita acceder a tus carpetas de juegos.
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_ENTITLEMENTS: MacResources/RPGMakerRunner.entitlements
+        DEVELOPMENT_TEAM: LW2LT28Z7R
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/../Frameworks"
+        ARCHS: arm64
+        EXCLUDED_ARCHS: x86_64
+        ENABLE_HARDENED_RUNTIME: YES
+    postBuildScripts:
+      - name: Embed MKXP Helpers
+        basedOnDependencyAnalysis: false
+        script: |
+          if [ "${RPGMR_SKIP_HELPER_EMBED:-0}" = "1" ]; then
+            echo "Skipping macOS helper embedding for compile-only validation."
+            exit 0
+          fi
+          if [ -x "$SRCROOT/Scripts/package_mkxp_helpers.sh" ]; then
+            signing_mode="${RPGMR_HELPER_SIGNING_MODE:-dev}"
+            if [ "$signing_mode" = "release" ]; then
+              "$SRCROOT/Scripts/package_mkxp_helpers.sh" \
+                --signing-mode release \
+                --signing-identity "${RPGMR_SIGNING_IDENTITY:?Developer ID identity required}" \
+                "$TARGET_BUILD_DIR/$WRAPPER_NAME"
+            else
+              dev_signing_identity="${EXPANDED_CODE_SIGN_IDENTITY:--}"
+              "$SRCROOT/Scripts/package_mkxp_helpers.sh" \
+                --signing-mode dev \
+                --signing-identity "$dev_signing_identity" \
+                "$TARGET_BUILD_DIR/$WRAPPER_NAME"
+            fi
+          fi
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(WRAPPER_NAME)/Contents/Resources/MKXP/.embed-stamp
+          - $(TARGET_BUILD_DIR)/$(WRAPPER_NAME)/Contents/Resources/Licenses/mkxp-z-GPL-3.0.txt
+          - $(TARGET_BUILD_DIR)/$(WRAPPER_NAME)/Contents/Resources/Licenses/THIRD_PARTY_NOTICES.md
+          - $(TARGET_BUILD_DIR)/$(WRAPPER_NAME)/Contents/Resources/Licenses/SDL-GameControllerDB-zlib.txt
+          - $(TARGET_BUILD_DIR)/$(WRAPPER_NAME)/Contents/Resources/Licenses/FluidSynth-LGPL-2.1.txt
+          - $(TARGET_BUILD_DIR)/$(WRAPPER_NAME)/Contents/Resources/Licenses/GeneralUser-GS-LICENSE.txt
+          - $(TARGET_BUILD_DIR)/$(WRAPPER_NAME)/Contents/Resources/Licenses/Liberation-OFL-1.1.txt
+          - $(TARGET_BUILD_DIR)/$(WRAPPER_NAME)/Contents/Resources/Licenses/FGplay-GPL-3.0.txt
+          - $(TARGET_BUILD_DIR)/$(WRAPPER_NAME)/Contents/Resources/Licenses/libarchive-BSD.txt
+          - $(TARGET_BUILD_DIR)/$(WRAPPER_NAME)/Contents/Resources/Licenses/XZ-Utils-0BSD.txt
+          - $(TARGET_BUILD_DIR)/$(WRAPPER_NAME)/Contents/Resources/Licenses/Engine-Libraries.txt
+
+  IOSRuntimeKit:
+    type: framework
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - Sources/IOSRuntimeKit
+    dependencies:
+      - target: PlayerCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.alvarito.fgplay2.ios.runtime
+        PRODUCT_NAME: IOSRuntimeKit
+        GENERATE_INFOPLIST_FILE: YES
+        IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+
+  RPGMakerRunnerIOS:
+    type: application
+    platform: iOS
+    deploymentTarget: "16.0"
+    preBuildScripts:
+      - name: Synchronize Native iOS Engine
+        basedOnDependencyAnalysis: false
+        script: |
+          "$SRCROOT/Scripts/ios-engine/ensure-native-deps-current.sh"
+      - name: Assemble mkxp-z Assets.bundle
+        basedOnDependencyAnalysis: false
+        script: |
+          RPGMR_ASSET_OUTPUT_ALLOWED_ROOT="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH" \
+            "$SRCROOT/Scripts/ios-engine/assemble-assets.sh" \
+            "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/Assets.bundle"
+    postBuildScripts:
+      - name: Generate iOS Runtime Build Identity
+        basedOnDependencyAnalysis: false
+        script: |
+          "$SRCROOT/Scripts/ios-engine/generate-runtime-build-identity.sh" \
+            "$TARGET_BUILD_DIR/$WRAPPER_NAME"
+      - name: Verify Linked Native iOS Engine
+        basedOnDependencyAnalysis: false
+        script: |
+          "$SRCROOT/Scripts/ios-engine/verify-linked-native-engine.sh" \
+            "$TARGET_BUILD_DIR/$WRAPPER_NAME"
+    sources:
+      - Sources/IOSApp
+      - Sources/FGDesignShared
+      - Sources/IOSMobileHost
+      - path: ThirdParty/mkxp-z-apple-mobile/src/main.cpp
+      - path: ThirdParty/mkxp-z-apple-mobile/src/eventthread.cpp
+      - path: ThirdParty/mkxp-z-apple-mobile/src/sharedstate.cpp
+      - path: ThirdParty/mkxp-z-apple-mobile/src/config.cpp
+      - path: ThirdParty/mkxp-z-apple-mobile/src/crypto/rgssad.cpp
+      - path: ThirdParty/mkxp-z-apple-mobile/src/util/iniconfig.cpp
+      - path: ThirdParty/mkxp-z-apple-mobile/src/filesystem/filesystem.cpp
+      - path: ThirdParty/mkxp-z-apple-mobile/src/input/input.cpp
+      - path: ThirdParty/mkxp-z-apple-mobile/src/input/keybindings.cpp
+      - path: ThirdParty/mkxp-z-apple-mobile/src/audio/audio.cpp
+      - path: ThirdParty/mkxp-z-apple-mobile/src/audio/audiostream.cpp
+      - path: ThirdParty/mkxp-z-apple-mobile/src/audio/alstream.cpp
+      - path: ThirdParty/mkxp-z-apple-mobile/src/audio/soundemitter.cpp
+      - path: ThirdParty/mkxp-z-apple-mobile/src/audio/sdlsoundsource.cpp
+      - path: ThirdParty/mkxp-z-apple-mobile/src/audio/vorbissource.cpp
+      - path: ThirdParty/mkxp-z-apple-mobile/src/audio/midisource.cpp
+      - path: ThirdParty/mkxp-z-apple-mobile/src/audio/fluid-fun.cpp
+      - path: ThirdParty/mkxp-z-apple-mobile/src/display/graphics.cpp
+      - path: ThirdParty/mkxp-z-apple-mobile/src/display/movie.cpp
+      - path: ThirdParty/mkxp-z-apple-mobile/src/display/bitmap.cpp
+      - path: ThirdParty/mkxp-z-apple-mobile/src/display/font.cpp
+      - path: ThirdParty/mkxp-z-apple-mobile/src/display/sprite.cpp
+      - path: ThirdParty/mkxp-z-apple-mobile/src/display/plane.cpp
+      - path: ThirdParty/mkxp-z-apple-mobile/src/display/viewport.cpp
+      - path: ThirdParty/mkxp-z-apple-mobile/src/display/window.cpp
+      - path: ThirdParty/mkxp-z-apple-mobile/src/display/windowvx.cpp
+      - path: ThirdParty/mkxp-z-apple-mobile/src/display/tilemap.cpp
+      - path: ThirdParty/mkxp-z-apple-mobile/src/display/tilemapvx.cpp
+      - path: ThirdParty/mkxp-z-apple-mobile/src/display/autotiles.cpp
+      - path: ThirdParty/mkxp-z-apple-mobile/src/display/autotilesvx.cpp
+      - path: ThirdParty/mkxp-z-apple-mobile/src/display/gl/shader.cpp
+      - path: ThirdParty/mkxp-z-apple-mobile/src/display/gl/glstate.cpp
+      - path: ThirdParty/mkxp-z-apple-mobile/src/display/gl/gl-fun.cpp
+      - path: ThirdParty/mkxp-z-apple-mobile/src/display/gl/gl-meta.cpp
+      - path: ThirdParty/mkxp-z-apple-mobile/src/display/gl/gl-debug.cpp
+      - path: ThirdParty/mkxp-z-apple-mobile/src/display/gl/vertex.cpp
+      - path: ThirdParty/mkxp-z-apple-mobile/src/display/gl/scene.cpp
+      - path: ThirdParty/mkxp-z-apple-mobile/src/display/gl/texpool.cpp
+      - path: ThirdParty/mkxp-z-apple-mobile/src/display/gl/tileatlas.cpp
+      - path: ThirdParty/mkxp-z-apple-mobile/src/display/gl/tileatlasvx.cpp
+      - path: ThirdParty/mkxp-z-apple-mobile/src/display/gl/tilequad.cpp
+      - path: ThirdParty/mkxp-z-apple-mobile/src/etc/etc.cpp
+      - path: ThirdParty/mkxp-z-apple-mobile/src/etc/table.cpp
+      - path: ThirdParty/mkxp-z-apple-mobile/src/net/net.cpp
+      - path: ThirdParty/mkxp-z-apple-mobile/src/net/net-apple.mm
+      - path: ThirdParty/mkxp-z-apple-mobile/src/net/LUrlParser.cpp
+      - path: ThirdParty/mkxp-z-apple-mobile/src/display/libnsgif/libnsgif.c
+        compilerFlags: -Wno-shorten-64-to-32
+      - path: ThirdParty/mkxp-z-apple-mobile/src/display/libnsgif/lzw.c
+      - path: ThirdParty/mkxp-z-apple-mobile/src/theoraplay/theoraplay.c
+        compilerFlags: -Wno-shorten-64-to-32
+      - path: ThirdParty/mkxp-z-apple-mobile/src/app_bridge.cpp
+      - path: ThirdParty/mkxp-z-apple-mobile/src/ios_fatal_report.mm
+      - path: ThirdParty/mkxp-z-apple-mobile/src/angle_native_layer.mm
+      - path: Resources/TurboCertification
+        type: folder
+        buildPhase: resources
+      - path: IOSResources/Assets.xcassets
+        buildPhase: resources
+      - path: IOSResources/PrivacyInfo.xcprivacy
+        buildPhase: resources
+      - path: IOSResources/Ruby
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - target: PlayerCore
+      - target: IOSRuntimeKit
+      - target: GM8Runtime
+      - sdk: GameController.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.alvarito.fgplay2.ios
+        PRODUCT_NAME: FGplay 2
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: IOSResources/Info.plist
+        IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SUPPORTS_MACCATALYST: NO
+        DEVELOPMENT_TEAM: LW2LT28Z7R
+        CODE_SIGN_ENTITLEMENTS: IOSResources/RPGMakerRunnerIOS.entitlements
+        ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: AppIconGrass AppIconLetters
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        SWIFT_EMIT_LOC_STRINGS: YES
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) RPGMR_SDL_ENTRYPOINT"
+        CLANG_CXX_LANGUAGE_STANDARD: c++14
+        CLANG_ENABLE_MODULES: NO
+        OTHER_CFLAGS: "$(inherited) -fdeclspec"
+        CLANG_WARN_COMMA: YES
+        CLANG_WARN_DOCUMENTATION_COMMENTS: YES
+        GCC_WARN_64_TO_32_BIT_CONVERSION: YES
+        GCC_WARN_UNUSED_FUNCTION: YES
+        GCC_WARN_UNUSED_VARIABLE: YES
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        ARCHS: arm64
+        ONLY_ACTIVE_ARCH: YES
+        DEPENDENCY_SEARCH_PATH: $(SRCROOT)/.build/ios-engine/Dependencies/build-$(PLATFORM_NAME)-arm64
+        ANGLE_SEARCH_PATH: $(SRCROOT)/.build/ios-engine/ANGLE/$(PLATFORM_NAME)
+        HEADER_SEARCH_PATHS:
+          - $(SRCROOT)/ThirdParty/mkxp-z-apple-mobile
+          - $(SRCROOT)/ThirdParty/mkxp-z-apple-mobile/src
+          - $(SRCROOT)/ThirdParty/mkxp-z-apple-mobile/src/audio
+          - $(SRCROOT)/ThirdParty/mkxp-z-apple-mobile/src/crypto
+          - $(SRCROOT)/ThirdParty/mkxp-z-apple-mobile/src/display
+          - $(SRCROOT)/ThirdParty/mkxp-z-apple-mobile/src/display/gl
+          - $(SRCROOT)/ThirdParty/mkxp-z-apple-mobile/src/display/libnsgif
+          - $(SRCROOT)/ThirdParty/mkxp-z-apple-mobile/src/etc
+          - $(SRCROOT)/ThirdParty/mkxp-z-apple-mobile/src/filesystem
+          - $(SRCROOT)/ThirdParty/mkxp-z-apple-mobile/src/input
+          - $(SRCROOT)/ThirdParty/mkxp-z-apple-mobile/src/net
+          - $(SRCROOT)/ThirdParty/mkxp-z-apple-mobile/src/system
+          - $(SRCROOT)/ThirdParty/mkxp-z-apple-mobile/src/theoraplay
+          - $(SRCROOT)/ThirdParty/mkxp-z-apple-mobile/src/util
+          - $(SRCROOT)/ThirdParty/mkxp-z-apple-mobile/binding
+          - $(SRCROOT)/ThirdParty/mkxp-z-apple-mobile/shader
+          - $(SRCROOT)/Sources/IOSMobileHost/shims
+        SYSTEM_HEADER_SEARCH_PATHS:
+          - $(DEPENDENCY_SEARCH_PATH)/include
+          - $(DEPENDENCY_SEARCH_PATH)/include/ruby31
+          - $(DEPENDENCY_SEARCH_PATH)/include/SDL2
+          - $(DEPENDENCY_SEARCH_PATH)/include/pixman-1
+          - $(DEPENDENCY_SEARCH_PATH)/include/uchardet
+          - $(DEPENDENCY_SEARCH_PATH)/include/freetype2
+          - $(ANGLE_SEARCH_PATH)/include
+        LIBRARY_SEARCH_PATHS:
+          - $(DEPENDENCY_SEARCH_PATH)/lib
+          - $(ANGLE_SEARCH_PATH)/lib
+        GCC_PREPROCESSOR_DEFINITIONS:
+          - $(inherited)
+          - MKXPZ_BUILD_XCODE
+          - MKXPZ_ALCDEVICE=ALCdevice
+          - 'MKXPZ_VERSION="\"1.0.0\""'
+          - 'MKXPZ_GIT_HASH="\"ios\""'
+          - 'MKXPZ_RUBY_VERSION="\"3.1\""'
+          - MKXPZ_HAVE_SYNTAX_TRANSFORM_PATCHES
+          - GLES2_HEADER
+          - MKXPZ_HAS_ANGLE
+          - HAVE_CONFIG_H
+          - GLES_SILENCE_DEPRECATION
+          - RPGMR_HOST_CONTROLLER_INPUT
+          - SHARED_FLUID
+        OTHER_LDFLAGS:
+          - $(inherited)
+          - -Wl,-export_dynamic
+          - -ObjC
+          - -lSDL2
+          - -lSDL2main
+          - -lSDL2_image
+          - -lSDL2_sound
+          - -lSDL2_ttf
+          - -lfreetype
+          - -lpixman-1
+          - -lpng16
+          - -logg
+          - -lvorbis
+          - -lvorbisfile
+          - -ltheora
+          - -ltheoradec
+          - -lphysfs
+          - -luchardet
+          - -lz
+          - -lbz2
+          - -liconv
+          - -lopenal
+          - -lfluidsynth
+          - $(DEPENDENCY_SEARCH_PATH)/lib/mkxp18-merged.o
+          - $(DEPENDENCY_SEARCH_PATH)/lib/mkxp19-merged.o
+          - $(DEPENDENCY_SEARCH_PATH)/lib/mkxp31-merged.o
+          - -ldl
+          - -lpthread
+          - -framework Foundation
+          - -framework UIKit
+          - -framework CoreFoundation
+          - -framework CoreGraphics
+          - -framework CoreVideo
+          - -framework CoreAudio
+          - -framework AudioToolbox
+          - -framework AVFoundation
+          - -framework Metal
+          - -framework QuartzCore
+          - -framework GameController
+          - -framework CoreMotion
+          - -weak_framework CoreBluetooth
+          - -weak_framework CoreHaptics
+          - -lANGLE_static
+          - -lEGL_static
+          - -lGLESv2_static
+        CODE_SIGN_STYLE: Automatic
+
+  RPGMakerRunnerTests:
+    type: bundle.unit-test
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources:
+      - Tests/RPGMakerRunnerTests
+      - Tests/SharedTests
+    dependencies:
+      - target: PlayerCore
+      - target: CompatibilityKit
+      - target: AppleLauncher
+      - target: HTMLRuntimeKit
+      - target: RGSSRuntimeKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.alvarito.fgplay2.RPGMakerRunnerTests
+        GENERATE_INFOPLIST_FILE: YES
+        MACOSX_DEPLOYMENT_TARGET: "14.0"
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: LW2LT28Z7R
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/FGplay 2.app/Contents/MacOS/FGplay 2"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+
+  IOSFoundationTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - Tests/IOSFoundationTests
+      - Tests/SharedTests
+      - Sources/IOSApp/IOSImportedGameLibrary.swift
+      - Sources/IOSApp/IOSGameControlOverlay.swift
+      - Sources/IOSApp/IOSConsole.swift
+      - Sources/IOSApp/IOSGameInternetSection.swift
+      - Sources/IOSApp/IOSControlArrangement.swift
+      - Sources/IOSApp/IOSOpenedArrangement.swift
+      - Sources/IOSApp/IOSScreenShape.swift
+      - Sources/IOSApp/IOSControllerSupport.swift
+      - Sources/IOSApp/IOSAppearanceColorSupport.swift
+      - Sources/IOSApp/IOSGamePresentation.swift
+      - Sources/IOSApp/IOSRuntimeEnhancementPreferences.swift
+      - Sources/IOSApp/IOSFastForward.swift
+      - Sources/IOSApp/IOSGameNotice.swift
+      - Sources/IOSApp/IOSGameMagnifier.swift
+      - Sources/IOSApp/IOSPerformanceHUD.swift
+      - Sources/IOSApp/IOSGameArtworkCache.swift
+      - Sources/IOSApp/FGGameControls.swift
+      - Sources/IOSApp/FGSettingsKit.swift
+      - Sources/IOSApp/IOSLibraryShelves.swift
+      - Sources/IOSApp/IOSAppearanceEnvironment.swift
+      - Sources/IOSApp/IOS16Support.swift
+      - path: Sources/FGDesignShared
+        # The tests do not carry the GameMaker runtime.
+        excludes: [FGGameMakerTitle.swift]
+      - Sources/IOSApp/IOSGameScreenshot.swift
+      - Sources/IOSApp/IOSRootHostingController.swift
+    dependencies:
+      - target: PlayerCore
+      - target: IOSRuntimeKit
+      - sdk: GameController.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.alvarito.fgplay2.ios.foundation-tests
+        GENERATE_INFOPLIST_FILE: YES
+        IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO
+
+  RPGMakerRunnerIOSUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - Tests/IOSUITests
+    dependencies:
+      - target: RPGMakerRunnerIOS
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.alvarito.fgplay2.ios.ui-tests
+        DEVELOPMENT_TEAM: LW2LT28Z7R
+        GENERATE_INFOPLIST_FILE: YES
+        IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+        TEST_TARGET_NAME: RPGMakerRunnerIOS

@@ -1,0 +1,29 @@
+{
+  "gameID": "REPLACE-WITH-LIBRARY-UUID",
+  "gameTitle": "Pokemon Game",
+  "passed": false,
+  "startedAt": "2026-01-01T18:00:00Z",
+  "endedAt": "2026-01-01T18:20:00Z",
+  "gameplaySeconds": 1200,
+  "launchIDs": ["REPLACE-WITH-MANUAL-LAUNCH-ID"],
+  "checkpoints": [
+    "title",
+    "new_or_load",
+    "name_entry",
+    "map",
+    "movement",
+    "interaction",
+    "menu",
+    "battle_or_event",
+    "audio",
+    "save",
+    "reload"
+  ],
+  "screenshots": [
+    { "checkpoint": "title", "path": "screenshots/title.png", "launchID": "REPLACE-WITH-MANUAL-LAUNCH-ID", "capturedAt": "2026-01-01T18:02:00Z" },
+    { "checkpoint": "map", "path": "screenshots/map.png", "launchID": "REPLACE-WITH-MANUAL-LAUNCH-ID", "capturedAt": "2026-01-01T18:08:00Z" },
+    { "checkpoint": "menu", "path": "screenshots/menu.png", "launchID": "REPLACE-WITH-MANUAL-LAUNCH-ID", "capturedAt": "2026-01-01T18:12:00Z" },
+    { "checkpoint": "battle_or_event", "path": "screenshots/battle.png", "launchID": "REPLACE-WITH-MANUAL-LAUNCH-ID", "capturedAt": "2026-01-01T18:16:00Z" }
+  ],
+  "notes": "Replace every placeholder and set passed=true only after completing the full route."
+}

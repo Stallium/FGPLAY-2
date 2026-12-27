@@ -1,0 +1,26 @@
+# Pokemon Anil - candidate sequence. Tune only this file when its menu changes.
+save|wait|10
+save|checkpoint|title
+save|key|return|0.15|1|0.20|3
+save|key|return|0.15|1|0.20|8
+save|checkpoint|new_or_load_requested
+save|key|right|0.80|1|0.20|2
+save|checkpoint|movement_requested
+save|key|x|0.15|1|0.20|2
+save|checkpoint|menu_requested
+save|note|The harness overlay semantically preselects Guardar and blocks every exit command
+save|key|return|0.15|1|0.20|2
+save|key|return|0.15|1|0.20|3
+save|checkpoint|save_requested
+save|expect-scene|Scene_Map|required
+save|expect-audio|bgm|required
+save|expect-audio|se|required
+reload|wait|10
+reload|checkpoint|title
+reload|key|return|0.15|1|0.20|3
+reload|key|return|0.15|1|0.20|10
+reload|checkpoint|reload_requested
+reload|key|left|0.40|1|0.20|1
+reload|key|right|0.40|1|0.20|2
+reload|expect-scene|Scene_Map|required
+reload|expect-audio|bgm|required

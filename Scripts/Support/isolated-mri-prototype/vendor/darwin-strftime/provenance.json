@@ -1,0 +1,11 @@
+{
+  "repository": "https://github.com/apple-oss-distributions/Libc",
+  "commit": "c5a3293354e22262702a3add5b2dfc9bb0b93b85",
+  "path": "stdtime/FreeBSD/strftime.c",
+  "url": "https://raw.githubusercontent.com/apple-oss-distributions/Libc/c5a3293354e22262702a3add5b2dfc9bb0b93b85/stdtime/FreeBSD/strftime.c",
+  "sha256": "4154547b250a84e98f535d6fc31316c154572ab52c1c4c9f68c2d028d968db8f",
+  "status": "candidate-formatter-context-not-linked",
+  "license": "Original license notice retained verbatim in source; acknowledgement required for redistribution",
+  "candidateSHA256": "713bc04be394fc8c33c8923a58f80149f8bbccf2bca07fb4eef5ff558cf4f015",
+  "patchSHA256": "b2b7dac4490f2eb90f0e961de356581a5212d10e3aa3c085e1aec5542b834940"
+}

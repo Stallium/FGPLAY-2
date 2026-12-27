@@ -1,0 +1,26 @@
+{
+  "ThirdParty/mkxp-z-apple-mobile/src/main.cpp": {
+    "before": "6d936b2ceb7995d5cfec0890bc58c027d5d36a973bad806b7b1ea04f8b3c2b28",
+    "after": "a34edf1a5c22392646a9dc2c62f31095dce84695f9402389730921cf7e327bce"
+  },
+  "ThirdParty/mkxp-z-apple-mobile/src/app_bridge.cpp": {
+    "before": "9a77288b050f1c3f0e5846c2be8f0d8f2f0c87eb28272f99bd4201d94673c63d",
+    "after": "04e0756c8a422eea8fef5850ae8f628e25d050682a5a0be3d7cc26385f2f7e9b"
+  },
+  "ThirdParty/mkxp-z-apple-mobile/src/app_bridge.h": {
+    "before": "dfc7905d7759e59d0a9a16c0b390917c57745e78efe6a432c7b780b5050ca525",
+    "after": "44ec1d409edb69946af4c803f5e21fec66a89cb4941baa9216bf2dd140066c11"
+  },
+  "ThirdParty/mkxp-z-apple-mobile/src/binding.h": {
+    "before": "1dc92b7bf0d43999226ebaa454013ff34d16ed69fc057789425499c6b73214fe",
+    "after": "ff6c6389d33e5458f3bb292f826df3df10389e30ff48565cad8084307afd7acb"
+  },
+  "ThirdParty/mkxp-z-apple-mobile/binding/binding-mri.cpp": {
+    "before": "4fe4d8a857050c91f3e50c78255c97a461b4278840dd08ea3cc9a7d2e72219ea",
+    "after": "2033b8715a0f1dc333b5d70aed66b4c7b494d7d4621877be1f0301ef09fa0e23"
+  },
+  "ThirdParty/mkxp-z-apple-mobile/src/ios_fatal_report.mm": {
+    "before": "dabeb27c8b264ce4a7b14a411d2dbb3e7dbf50ad0b3cf5730d9f6c33cfc0d9c1",
+    "after": "b22d8b9777d244f1e676e1bfb08a3312f6fa77eaa7e898c4b9f29e59df75ce17"
+  }
+}

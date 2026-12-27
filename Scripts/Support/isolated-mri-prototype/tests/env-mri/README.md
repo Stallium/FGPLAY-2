@@ -1,0 +1,11 @@
+# Pure MRI ENV regression
+
+Example: `python3 run.py --build-receipt /absolute/built/receipt.json --output /absolute/new/evidence --reentry`.
+
+The runner freezes the real root-authored environment-fixture-host.c, its included mri-fixture-host.c, env-future.rb, reentry fixture and runner. It checks built simulator receipt inputs/libraries, compiles a tiny host, and only owns F4AA533F-B05E-4326-B1FC-37AEBF751939. Initial state must be Shutdown; runner boots only that simulator and shuts it down in finally. No app/UI/game/device actions. Output existing is rejected; subprocess timeout30s, logs separate. Timeout stops cohort and shuts down the owned simulator, never forcing unload resource gates.
+
+Selected semantic cases run first; --reentry only proceeds if all selected semantics pass. --variants18/19/31 permits independent dialect cohorts. A single reentry failure stops expansion. --fixture is for an explicitly labelled diagnostic source; positive fixture retains requirements. The C host calls initializeEnvironment before sysinit/init, releases caller copy, joins libc host writer between A evals, captures B fresh, and uses cleanupSession(restoreHost=0): no process ENV restore.
+
+PASS requires ENV_RESULT PASS/exit0, two true unloads (NOLOAD0/dyld0), two successful ENV initializers, all eval states0, host ENV gates clean, resource/thread/FD/TLS gates clean, four signal/altstack/mask gates clean, ENV_CHECK values PASS, all reentry properties true, CASE_COMPLETE and finalizer exercised where relevant. No oracle observation alone counts as a check. Snapshot semantics are dialect-specific (see ../env-reentry/EXPECTATIONS.md). The original unsupported merge! assumption was corrected only for fixtures: absent18/19, present alias31. UTF16LE remains required19/31; no skip added to conceal missing core encoding.
+
+This is pure MRI integration without EngineHost/bindings/SDL/app/device or game saves. It does not claim41-VM longevity, resource memory plateau, physical performance, or production promotion. Simulator native resource gates are distinct from display/game acceptance. Read-only builder receipts describe cached vendor inputs; this runner is not a cold-source reconstruction.

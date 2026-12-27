@@ -1,0 +1,1064 @@
+diff --git a/src/events/SDL_keyboard.c b/src/events/SDL_keyboard.c
+index 7abefde..5a14f85 100644
+--- a/src/events/SDL_keyboard.c
++++ b/src/events/SDL_keyboard.c
+@@ -34,7 +34,8 @@
+ /* Global keyboard information */
+
+ #define KEYBOARD_HARDWARE    0x01
+-#define KEYBOARD_AUTORELEASE 0x02
++#define KEYBOARD_VIRTUAL     0x02
++#define KEYBOARD_AUTORELEASE 0x04
+
+ typedef struct SDL_Keyboard SDL_Keyboard;
+
+@@ -47,6 +48,7 @@ struct SDL_Keyboard
+     Uint8 keystate[SDL_NUM_SCANCODES];
+     SDL_Keycode keymap[SDL_NUM_SCANCODES];
+     SDL_bool autorelease_pending;
++    Uint32 hardware_timestamp;
+ };
+
+ static SDL_Keyboard SDL_keyboard;
+@@ -865,7 +867,9 @@ static int SDL_SendKeyboardKeyInternal(Uint8 source, Uint8 state, SDL_Scancode s
+         keycode = keyboard->keymap[scancode];
+     }
+
+-    if (source == KEYBOARD_AUTORELEASE) {
++    if (source == KEYBOARD_HARDWARE) {
++        keyboard->hardware_timestamp = SDL_GetTicks();
++    } else if (source == KEYBOARD_AUTORELEASE) {
+         keyboard->autorelease_pending = SDL_TRUE;
+     }
+
+@@ -965,20 +969,25 @@ int SDL_SendKeyboardUnicodeKey(Uint32 ch)
+
+     if (mod & KMOD_SHIFT) {
+         /* If the character uses shift, press shift down */
+-        SDL_SendKeyboardKey(SDL_PRESSED, SDL_SCANCODE_LSHIFT);
++        SDL_SendKeyboardKeyInternal(KEYBOARD_VIRTUAL, SDL_PRESSED, SDL_SCANCODE_LSHIFT, SDLK_UNKNOWN);
+     }
+
+     /* Send a keydown and keyup for the character */
+-    SDL_SendKeyboardKey(SDL_PRESSED, code);
+-    SDL_SendKeyboardKey(SDL_RELEASED, code);
++    SDL_SendKeyboardKeyInternal(KEYBOARD_VIRTUAL, SDL_PRESSED, code, SDLK_UNKNOWN);
++    SDL_SendKeyboardKeyInternal(KEYBOARD_VIRTUAL, SDL_RELEASED, code, SDLK_UNKNOWN);
+
+     if (mod & KMOD_SHIFT) {
+         /* If the character uses shift, release shift */
+-        SDL_SendKeyboardKey(SDL_RELEASED, SDL_SCANCODE_LSHIFT);
++        SDL_SendKeyboardKeyInternal(KEYBOARD_VIRTUAL, SDL_RELEASED, SDL_SCANCODE_LSHIFT, SDLK_UNKNOWN);
+     }
+     return 0;
+ }
+
++int SDL_SendVirtualKeyboardKey(Uint8 state, SDL_Scancode scancode)
++{
++    return SDL_SendKeyboardKeyInternal(KEYBOARD_VIRTUAL, state, scancode, SDLK_UNKNOWN);
++}
++
+ int SDL_SendKeyboardKey(Uint8 state, SDL_Scancode scancode)
+ {
+     return SDL_SendKeyboardKeyInternal(KEYBOARD_HARDWARE, state, scancode, SDLK_UNKNOWN);
+@@ -1007,6 +1016,13 @@ void SDL_ReleaseAutoReleaseKeys(void)
+         }
+         keyboard->autorelease_pending = SDL_FALSE;
+     }
++
++    if (keyboard->hardware_timestamp) {
++        /* Keep hardware keyboard "active" for 250 ms */
++        if (SDL_TICKS_PASSED(SDL_GetTicks(), keyboard->hardware_timestamp + 250)) {
++            keyboard->hardware_timestamp = 0;
++        }
++    }
+ }
+
+ SDL_bool SDL_HardwareKeyboardKeyPressed(void)
+@@ -1019,7 +1035,8 @@ SDL_bool SDL_HardwareKeyboardKeyPressed(void)
+             return SDL_TRUE;
+         }
+     }
+-    return SDL_FALSE;
++
++    return keyboard->hardware_timestamp ? SDL_TRUE : SDL_FALSE;
+ }
+
+ int SDL_SendKeyboardText(const char *text)
+diff --git a/src/events/SDL_keyboard_c.h b/src/events/SDL_keyboard_c.h
+index f234e8e..16a5fad 100644
+--- a/src/events/SDL_keyboard_c.h
++++ b/src/events/SDL_keyboard_c.h
+@@ -52,6 +52,9 @@ extern void SDL_SetKeyboardFocus(SDL_Window *window);
+  */
+ extern int SDL_SendKeyboardUnicodeKey(Uint32 ch);
+
++/* Send a key from a virtual key source, like an on-screen keyboard */
++extern int SDL_SendVirtualKeyboardKey(Uint8 state, SDL_Scancode scancode);
++
+ /* Send a keyboard key event */
+ extern int SDL_SendKeyboardKey(Uint8 state, SDL_Scancode scancode);
+ extern int SDL_SendKeyboardKeyAutoRelease(SDL_Scancode scancode);
+diff --git a/src/video/uikit/SDL_uikitviewcontroller.m b/src/video/uikit/SDL_uikitviewcontroller.m
+index 3baadd8..2024ef4 100644
+--- a/src/video/uikit/SDL_uikitviewcontroller.m
++++ b/src/video/uikit/SDL_uikitviewcontroller.m
+@@ -35,6 +35,10 @@
+ #include "SDL_uikitwindow.h"
+ #include "SDL_uikitopengles.h"
+
++#if SDL_IPHONE_KEYBOARD
++#import <os/signpost.h>
++#endif
++
+ #if TARGET_OS_TV
+ static void SDLCALL
+ SDL_AppleTVControllerUIHintChanged(void *userdata, const char *name, const char *oldValue, const char *hint)
+@@ -64,6 +68,52 @@ SDL_HideHomeIndicatorHintChanged(void *userdata, const char *name, const char *o
+ }
+ #endif
+
++#if SDL_IPHONE_KEYBOARD
++typedef NS_ENUM(NSInteger, UIKitKeyboardPresentationState) {
++    UIKitKeyboardPresentationHidden = 0,
++    UIKitKeyboardPresentationShowing,
++    UIKitKeyboardPresentationShown,
++    UIKitKeyboardPresentationHiding,
++};
++
++static void UIKit_KeyboardPerformOnMainThread(void (^operation)(void))
++{
++    if ([NSThread isMainThread]) {
++        operation();
++    } else {
++        dispatch_sync(dispatch_get_main_queue(), operation);
++    }
++}
++
++static os_log_t UIKit_TextInputSignpostLog(void)
++{
++    static os_log_t log;
++    static dispatch_once_t onceToken;
++    dispatch_once(&onceToken, ^{
++        log = os_log_create("com.alvarito.rpgmakerrunner",
++                            "UIKitTextInput");
++    });
++    return log;
++}
++
++static void UIKit_RecordTextInputCallback(NSUInteger previousLength,
++                                          NSUInteger currentLength)
++{
++    os_log_t log = UIKit_TextInputSignpostLog();
++    if (!os_signpost_enabled(log)) {
++        return;
++    }
++
++    os_signpost_event_emit(
++        log,
++        OS_SIGNPOST_ID_EXCLUSIVE,
++        "UIKitTextCallback",
++        "previous_length=%{public}lu current_length=%{public}lu",
++        (unsigned long)previousLength,
++        (unsigned long)currentLength);
++}
++#endif
++
+ @implementation SDL_uikitviewcontroller {
+     CADisplayLink *displayLink;
+     int animationInterval;
+@@ -72,9 +122,22 @@ SDL_HideHomeIndicatorHintChanged(void *userdata, const char *name, const char *o
+
+ #if SDL_IPHONE_KEYBOARD
+     UITextField *textField;
+-    BOOL hardwareKeyboard;
+-    BOOL showingKeyboard;
++    BOOL keyboardDesiredVisible;
++    UIKitKeyboardPresentationState keyboardPresentationState;
++    NSUInteger keyboardReconcileGeneration;
++    NSUInteger keyboardReconcileAttempts;
++    BOOL keyboardReconciliationPending;
++    NSUInteger keyboardLifecycleGeneration;
++    BOOL keyboardLifecycleReconciliationPending;
++    NSUInteger textInputResponderGeneration;
++    BOOL textInputResponderNeedsRebuild;
++    CFTimeInterval textInputRefreshLastRequestTime;
++    NSUInteger textInputRefreshGeneration;
++    BOOL textInputRefreshPending;
++    BOOL textInputRefreshHandledForBurst;
++    NSUInteger textInputRefreshDeferralAttempts;
+     BOOL rotatingOrientation;
++    BOOL resettingTextField;
+     NSString *committedText;
+     NSString *obligateForBackspace;
+ #endif
+@@ -88,10 +151,23 @@ SDL_HideHomeIndicatorHintChanged(void *userdata, const char *name, const char *o
+         self.window = _window;
+
+ #if SDL_IPHONE_KEYBOARD
++        textInputResponderGeneration = 0;
++        textInputResponderNeedsRebuild = YES;
+         [self initKeyboard];
+-        hardwareKeyboard = NO;
+-        showingKeyboard = NO;
++        keyboardDesiredVisible = NO;
++        keyboardPresentationState = UIKitKeyboardPresentationHidden;
++        keyboardReconcileGeneration = 0;
++        keyboardReconcileAttempts = 0;
++        keyboardReconciliationPending = NO;
++        keyboardLifecycleGeneration = 0;
++        keyboardLifecycleReconciliationPending = NO;
++        textInputRefreshLastRequestTime = 0;
++        textInputRefreshGeneration = 0;
++        textInputRefreshPending = NO;
++        textInputRefreshHandledForBurst = NO;
++        textInputRefreshDeferralAttempts = 0;
+         rotatingOrientation = NO;
++        resettingTextField = NO;
+ #endif
+
+ #if TARGET_OS_TV
+@@ -254,33 +330,314 @@ SDL_HideHomeIndicatorHintChanged(void *userdata, const char *name, const char *o
+ @synthesize keyboardVisible;
+
+ /* Set ourselves up as a UITextFieldDelegate */
+-- (void)initKeyboard
++- (void)invalidateTextInputResponderPreservingKeyboardMetrics:(BOOL)preserveKeyboardMetrics
+ {
+-    obligateForBackspace = @"                                                                "; /* 64 space */
++    if (![NSThread isMainThread]) {
++        UIKit_KeyboardPerformOnMainThread(^{
++            [self invalidateTextInputResponderPreservingKeyboardMetrics:
++                preserveKeyboardMetrics];
++        });
++        return;
++    }
++
++    if (!preserveKeyboardMetrics &&
++        (keyboardVisible || keyboardHeight != 0)) {
++        [self setKeyboardHeight:0];
++    }
++
++    if (textField == nil && textInputResponderNeedsRebuild) {
++        keyboardPresentationState = UIKitKeyboardPresentationHidden;
++        return;
++    }
++
++    ++textInputResponderGeneration;
++    ++keyboardReconcileGeneration;
++    keyboardReconcileAttempts = 0;
++    keyboardReconciliationPending = NO;
++    textInputResponderNeedsRebuild = YES;
++    keyboardPresentationState = UIKitKeyboardPresentationHidden;
++
++    if (textField != nil) {
++        [[NSNotificationCenter defaultCenter]
++            removeObserver:self
++                      name:UITextFieldTextDidChangeNotification
++                    object:textField];
++        textField.delegate = nil;
++        [textField resignFirstResponder];
++        [textField removeFromSuperview];
++        textField = nil;
++    }
++    committedText = nil;
++}
++
++- (void)invalidateTextInputResponder
++{
++    [self invalidateTextInputResponderPreservingKeyboardMetrics:NO];
++}
++
++- (void)rebuildTextInputResponderIfNeeded
++{
++    if (![NSThread isMainThread]) {
++        UIKit_KeyboardPerformOnMainThread(^{
++            [self rebuildTextInputResponderIfNeeded];
++        });
++        return;
++    }
++
++    if (!textInputResponderNeedsRebuild && textField != nil) {
++        return;
++    }
++
++    if (textField != nil) {
++        [self invalidateTextInputResponder];
++    }
++
++    ++textInputResponderGeneration;
++    textInputResponderNeedsRebuild = NO;
+     textField = [[UITextField alloc] initWithFrame:CGRectZero];
+     textField.delegate = self;
+-    /* placeholder so there is something to delete! */
+     textField.text = obligateForBackspace;
+     committedText = textField.text;
+-
+-    /* set UITextInputTrait properties, mostly to defaults */
++    UITextPosition *sentinelEnd = textField.endOfDocument;
++    textField.selectedTextRange =
++        [textField textRangeFromPosition:sentinelEnd toPosition:sentinelEnd];
+     textField.autocapitalizationType = UITextAutocapitalizationTypeNone;
+     textField.autocorrectionType = UITextAutocorrectionTypeNo;
++    textField.spellCheckingType = UITextSpellCheckingTypeNo;
++    if (@available(iOS 11.0, tvOS 11.0, *)) {
++        textField.smartQuotesType = UITextSmartQuotesTypeNo;
++        textField.smartDashesType = UITextSmartDashesTypeNo;
++        textField.smartInsertDeleteType = UITextSmartInsertDeleteTypeNo;
++    }
++#if !TARGET_OS_TV
++    if (@available(iOS 17.0, *)) {
++        textField.inlinePredictionType = UITextInlinePredictionTypeNo;
++    }
++    textField.inputAssistantItem.leadingBarButtonGroups = @[];
++    textField.inputAssistantItem.trailingBarButtonGroups = @[];
++#endif
+     textField.enablesReturnKeyAutomatically = NO;
+     textField.keyboardAppearance = UIKeyboardAppearanceDefault;
+     textField.keyboardType = UIKeyboardTypeDefault;
+     textField.returnKeyType = UIReturnKeyDefault;
+     textField.secureTextEntry = NO;
+-
+     textField.hidden = YES;
++
++    [[NSNotificationCenter defaultCenter]
++        addObserver:self
++           selector:@selector(textFieldTextDidChange:)
++               name:UITextFieldTextDidChangeNotification
++             object:textField];
++    if (self.isViewLoaded && self.view != nil) {
++        [self.view addSubview:textField];
++    }
++}
++
++- (void)scheduleLifecycleKeyboardReconciliation
++{
++    if (keyboardLifecycleReconciliationPending) {
++        return;
++    }
++
++    const NSUInteger lifecycleGeneration = keyboardLifecycleGeneration;
++    keyboardLifecycleReconciliationPending = YES;
++    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_MSEC),
++                   dispatch_get_main_queue(), ^{
++        if (lifecycleGeneration != self->keyboardLifecycleGeneration) {
++            return;
++        }
++        self->keyboardLifecycleReconciliationPending = NO;
++        if ([UIApplication sharedApplication].applicationState !=
++            UIApplicationStateActive) {
++            return;
++        }
++
++#if !TARGET_OS_TV
++        UIWindow *controllerWindow =
++            self.isViewLoaded ? self.view.window : nil;
++        if (controllerWindow == nil || !controllerWindow.isKeyWindow) {
++            return;
++        }
++        if (@available(iOS 13.0, *)) {
++            if (controllerWindow.windowScene.activationState !=
++                UISceneActivationStateForegroundActive) {
++                return;
++            }
++        }
++#endif
++
++        ++self->keyboardReconcileGeneration;
++        self->keyboardReconcileAttempts = 0;
++        self->keyboardReconciliationPending = NO;
++        if (self->keyboardDesiredVisible) {
++            [self rebuildTextInputResponderIfNeeded];
++        }
++        [self reconcileKeyboardPresentation];
++    });
++}
++
++- (void)cancelTextInputResponderRefresh
++{
++    ++textInputRefreshGeneration;
++    textInputRefreshPending = NO;
++    textInputRefreshHandledForBurst = NO;
++    textInputRefreshDeferralAttempts = 0;
++    textInputRefreshLastRequestTime = 0;
++}
++
++- (BOOL)canPresentTextInputResponder
++{
++    if (rotatingOrientation ||
++        [UIApplication sharedApplication].applicationState !=
++            UIApplicationStateActive) {
++        return NO;
++    }
++
++    UIWindow *controllerWindow =
++        self.isViewLoaded ? self.view.window : nil;
++    if (controllerWindow == nil) {
++        return NO;
++    }
++#if !TARGET_OS_TV
++    if (!controllerWindow.isKeyWindow) {
++        return NO;
++    }
++    if (@available(iOS 13.0, *)) {
++        if (controllerWindow.windowScene.activationState !=
++            UISceneActivationStateForegroundActive) {
++            return NO;
++        }
++    }
++#endif
++    return YES;
++}
++
++- (void)performTextInputResponderRefresh:(NSUInteger)refreshGeneration
++{
++    static const NSUInteger maximumCompositionDeferrals = 25;
++    if (refreshGeneration != textInputRefreshGeneration) {
++        return;
++    }
++    if (!keyboardDesiredVisible || ![self canPresentTextInputResponder]) {
++        textInputRefreshPending = NO;
++        return;
++    }
++
++    if (textField.markedTextRange != nil) {
++        if (textInputRefreshDeferralAttempts >=
++            maximumCompositionDeferrals) {
++            /* Never discard marked accents or emoji merely to recover RTI.
++             * A future request burst can try again after composition ends. */
++            textInputRefreshPending = NO;
++            textInputRefreshHandledForBurst = YES;
++            return;
++        }
++        ++textInputRefreshDeferralAttempts;
++        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,
++                                     40 * NSEC_PER_MSEC),
++                       dispatch_get_main_queue(), ^{
++            [self performTextInputResponderRefresh:refreshGeneration];
++        });
++        return;
++    }
++
++    textInputRefreshPending = NO;
++    textInputRefreshHandledForBurst = YES;
++    textInputRefreshDeferralAttempts = 0;
++
++    /* A responder can still report isFirstResponder after UIKit has
++     * invalidated its RTI token. Replace it once per request burst instead
++     * of trusting that stale bit or rebuilding on every game frame. */
++    [self invalidateTextInputResponderPreservingKeyboardMetrics:YES];
++    [self rebuildTextInputResponderIfNeeded];
++    [self reconcileKeyboardPresentation];
++}
++
++- (void)scheduleTextInputResponderRefresh
++{
++    static const CFTimeInterval burstQuietInterval = 0.25;
++    const CFTimeInterval now = CACurrentMediaTime();
++    if (textInputRefreshHandledForBurst &&
++        now - textInputRefreshLastRequestTime >= burstQuietInterval) {
++        textInputRefreshHandledForBurst = NO;
++    }
++    textInputRefreshLastRequestTime = now;
++
++    if (textInputRefreshPending || textInputRefreshHandledForBurst) {
++        return;
++    }
++
++    const NSUInteger refreshGeneration = textInputRefreshGeneration;
++    textInputRefreshPending = YES;
++    textInputRefreshDeferralAttempts = 0;
++    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 40 * NSEC_PER_MSEC),
++                   dispatch_get_main_queue(), ^{
++        [self performTextInputResponderRefresh:refreshGeneration];
++    });
++}
++
++- (void)initKeyboard
++{
++    if (![NSThread isMainThread]) {
++        UIKit_KeyboardPerformOnMainThread(^{
++            [self initKeyboard];
++        });
++        return;
++    }
++
++    /* Keep only one inert character in the hidden field. A 64-space sentinel
++     * makes modern UIKit candidate generation do unnecessary work. */
++    obligateForBackspace = @" ";
++    [self rebuildTextInputResponderIfNeeded];
+     keyboardVisible = NO;
+
+     NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
+ #if !TARGET_OS_TV
+-    [center addObserver:self selector:@selector(keyboardWillShow:) name:UIKeyboardWillShowNotification object:nil];
+-    [center addObserver:self selector:@selector(keyboardWillHide:) name:UIKeyboardWillHideNotification object:nil];
++    [center addObserver:self
++               selector:@selector(keyboardWillShow:)
++                   name:UIKeyboardWillShowNotification
++                 object:nil];
++    [center addObserver:self
++               selector:@selector(keyboardDidShow:)
++                   name:UIKeyboardDidShowNotification
++                 object:nil];
++    [center addObserver:self
++               selector:@selector(keyboardWillHide:)
++                   name:UIKeyboardWillHideNotification
++                 object:nil];
++    [center addObserver:self
++               selector:@selector(keyboardDidHide:)
++                   name:UIKeyboardDidHideNotification
++                 object:nil];
++#endif
++    [center addObserver:self
++               selector:@selector(applicationWillResignActive:)
++                   name:UIApplicationWillResignActiveNotification
++                 object:nil];
++    [center addObserver:self
++               selector:@selector(applicationDidBecomeActive:)
++                   name:UIApplicationDidBecomeActiveNotification
++                 object:nil];
++#if !TARGET_OS_TV
++    if (@available(iOS 13.0, *)) {
++        [center addObserver:self
++                   selector:@selector(sceneWillDeactivate:)
++                       name:UISceneWillDeactivateNotification
++                     object:nil];
++        [center addObserver:self
++                   selector:@selector(sceneDidActivate:)
++                       name:UISceneDidActivateNotification
++                     object:nil];
++    }
++    [center addObserver:self
++               selector:@selector(windowDidResignKey:)
++                   name:UIWindowDidResignKeyNotification
++                 object:nil];
++    [center addObserver:self
++               selector:@selector(windowDidBecomeKey:)
++                   name:UIWindowDidBecomeKeyNotification
++                 object:nil];
+ #endif
+-    [center addObserver:self selector:@selector(textFieldTextDidChange:) name:UITextFieldTextDidChangeNotification object:nil];
+ }
+
+ - (NSArray *)keyCommands
+@@ -318,22 +675,53 @@ SDL_HideHomeIndicatorHintChanged(void *userdata, const char *name, const char *o
+
+ - (void)setView:(UIView *)view
+ {
+-    [super setView:view];
++    if (![NSThread isMainThread]) {
++        UIKit_KeyboardPerformOnMainThread(^{
++            [self setView:view];
++        });
++        return;
++    }
+
+-    [view addSubview:textField];
++    [self cancelTextInputResponderRefresh];
++    [self invalidateTextInputResponder];
++    [super setView:view];
++    [self rebuildTextInputResponderIfNeeded];
++    ++keyboardReconcileGeneration;
++    keyboardReconcileAttempts = 0;
++    keyboardReconciliationPending = NO;
++    [self reconcileKeyboardPresentation];
++}
+
+-    if (keyboardVisible) {
+-        [self showKeyboard];
++- (void)viewDidAppear:(BOOL)animated
++{
++    [super viewDidAppear:animated];
++    if (keyboardDesiredVisible) {
++        [self cancelTextInputResponderRefresh];
++        [self invalidateTextInputResponderPreservingKeyboardMetrics:YES];
+     }
++    [self rebuildTextInputResponderIfNeeded];
++    ++keyboardReconcileGeneration;
++    keyboardReconcileAttempts = 0;
++    keyboardReconciliationPending = NO;
++    [self reconcileKeyboardPresentation];
+ }
+
+ - (void)viewWillTransitionToSize:(CGSize)size withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator
+ {
+     [super viewWillTransitionToSize:size withTransitionCoordinator:coordinator];
++    [self cancelTextInputResponderRefresh];
+     rotatingOrientation = YES;
+     [coordinator animateAlongsideTransition:^(id<UIViewControllerTransitionCoordinatorContext> context) {}
+                                  completion:^(id<UIViewControllerTransitionCoordinatorContext> context) {
+         self->rotatingOrientation = NO;
++        if (self->keyboardDesiredVisible) {
++            [self invalidateTextInputResponderPreservingKeyboardMetrics:YES];
++            [self rebuildTextInputResponderIfNeeded];
++        }
++        ++self->keyboardReconcileGeneration;
++        self->keyboardReconcileAttempts = 0;
++        self->keyboardReconciliationPending = NO;
++        [self reconcileKeyboardPresentation];
+     }];
+ }
+
+@@ -341,32 +729,224 @@ SDL_HideHomeIndicatorHintChanged(void *userdata, const char *name, const char *o
+ {
+     NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
+ #if !TARGET_OS_TV
+-    [center removeObserver:self name:UIKeyboardWillShowNotification object:nil];
+-    [center removeObserver:self name:UIKeyboardWillHideNotification object:nil];
++    [center removeObserver:self
++                      name:UIKeyboardWillShowNotification
++                    object:nil];
++    [center removeObserver:self
++                      name:UIKeyboardDidShowNotification
++                    object:nil];
++    [center removeObserver:self
++                      name:UIKeyboardWillHideNotification
++                    object:nil];
++    [center removeObserver:self
++                      name:UIKeyboardDidHideNotification
++                    object:nil];
+ #endif
+-    [center removeObserver:self name:UITextFieldTextDidChangeNotification object:nil];
++    [center removeObserver:self name:UIApplicationWillResignActiveNotification object:nil];
++    [center removeObserver:self name:UIApplicationDidBecomeActiveNotification object:nil];
++#if !TARGET_OS_TV
++    if (@available(iOS 13.0, *)) {
++        [center removeObserver:self name:UISceneWillDeactivateNotification object:nil];
++        [center removeObserver:self name:UISceneDidActivateNotification object:nil];
++    }
++    [center removeObserver:self name:UIWindowDidResignKeyNotification object:nil];
++    [center removeObserver:self name:UIWindowDidBecomeKeyNotification object:nil];
++#endif
++    keyboardDesiredVisible = NO;
++    ++keyboardReconcileGeneration;
++    keyboardReconcileAttempts = 0;
++    keyboardReconciliationPending = NO;
++    ++keyboardLifecycleGeneration;
++    keyboardLifecycleReconciliationPending = NO;
++    [self cancelTextInputResponderRefresh];
++    [self invalidateTextInputResponder];
++}
++
++- (void)applicationWillResignActive:(NSNotification *)notification
++{
++    ++keyboardLifecycleGeneration;
++    keyboardLifecycleReconciliationPending = NO;
++    [self cancelTextInputResponderRefresh];
++    [self invalidateTextInputResponder];
++}
++
++- (void)applicationDidBecomeActive:(NSNotification *)notification
++{
++    [self scheduleLifecycleKeyboardReconciliation];
++}
++
++#if !TARGET_OS_TV
++- (BOOL)notificationTargetsCurrentScene:(NSNotification *)notification
++{
++    if (@available(iOS 13.0, *)) {
++        UIWindow *controllerWindow =
++            self.isViewLoaded ? self.view.window : nil;
++        UIWindowScene *windowScene = controllerWindow.windowScene;
++        return windowScene != nil && notification.object == windowScene;
++    }
++    return YES;
++}
++
++- (void)sceneWillDeactivate:(NSNotification *)notification
++{
++    if ([self notificationTargetsCurrentScene:notification]) {
++        ++keyboardLifecycleGeneration;
++        keyboardLifecycleReconciliationPending = NO;
++        [self cancelTextInputResponderRefresh];
++        [self invalidateTextInputResponder];
++    }
++}
++
++- (void)sceneDidActivate:(NSNotification *)notification
++{
++    if (![self notificationTargetsCurrentScene:notification]) {
++        return;
++    }
++    [self scheduleLifecycleKeyboardReconciliation];
++}
++
++- (void)windowDidResignKey:(NSNotification *)notification
++{
++    UIWindow *controllerWindow =
++        self.isViewLoaded ? self.view.window : nil;
++    if (notification.object == controllerWindow) {
++        ++keyboardLifecycleGeneration;
++        keyboardLifecycleReconciliationPending = NO;
++        [self cancelTextInputResponderRefresh];
++        [self invalidateTextInputResponder];
++    }
++}
++
++- (void)windowDidBecomeKey:(NSNotification *)notification
++{
++    UIWindow *controllerWindow =
++        self.isViewLoaded ? self.view.window : nil;
++    if (notification.object != controllerWindow) {
++        return;
++    }
++    [self scheduleLifecycleKeyboardReconciliation];
++}
++#endif
++
++- (void)scheduleKeyboardReconciliation
++{
++    static const NSUInteger maximumAttempts = 6;
++    if (keyboardReconciliationPending ||
++        keyboardReconcileAttempts >= maximumAttempts) {
++        return;
++    }
++
++    const NSUInteger generation = keyboardReconcileGeneration;
++    const NSUInteger responderGeneration = textInputResponderGeneration;
++    ++keyboardReconcileAttempts;
++    keyboardReconciliationPending = YES;
++    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 50 * NSEC_PER_MSEC),
++                   dispatch_get_main_queue(), ^{
++        if (generation != self->keyboardReconcileGeneration ||
++            responderGeneration != self->textInputResponderGeneration) {
++            return;
++        }
++        self->keyboardReconciliationPending = NO;
++        if (self->keyboardDesiredVisible &&
++            [UIApplication sharedApplication].applicationState ==
++                UIApplicationStateActive) {
++            [self reconcileKeyboardPresentation];
++        }
++    });
++}
++
++- (void)reconcileKeyboardPresentation
++{
++    if (![NSThread isMainThread]) {
++        dispatch_async(dispatch_get_main_queue(), ^{
++            [self reconcileKeyboardPresentation];
++        });
++        return;
++    }
++
++    if (!keyboardDesiredVisible) {
++        if (textField.isFirstResponder &&
++            keyboardPresentationState != UIKitKeyboardPresentationHiding) {
++            keyboardPresentationState = UIKitKeyboardPresentationHiding;
++            [textField resignFirstResponder];
++        } else if (!textField.isFirstResponder) {
++            keyboardPresentationState = UIKitKeyboardPresentationHidden;
++        }
++        return;
++    }
++
++    [self rebuildTextInputResponderIfNeeded];
++    if (![self canPresentTextInputResponder]) {
++        keyboardPresentationState = UIKitKeyboardPresentationHidden;
++        return;
++    }
++
++    if (textField.isFirstResponder) {
++        /* This is also the valid steady state with a hardware keyboard, where
++         * UIKit intentionally emits no virtual-keyboard show notification. */
++        keyboardPresentationState = UIKitKeyboardPresentationShown;
++        keyboardReconcileAttempts = 0;
++        keyboardReconciliationPending = NO;
++        return;
++    }
++
++    if (keyboardPresentationState == UIKitKeyboardPresentationHiding) {
++        [self scheduleKeyboardReconciliation];
++        return;
++    }
++
++    keyboardPresentationState = UIKitKeyboardPresentationShowing;
++    if (![textField becomeFirstResponder]) {
++        keyboardPresentationState = UIKitKeyboardPresentationHidden;
++        [self scheduleKeyboardReconciliation];
++    } else {
++        keyboardReconcileAttempts = 0;
++        keyboardReconciliationPending = NO;
++    }
+ }
+
+ /* reveal onscreen virtual keyboard */
+ - (void)showKeyboard
+ {
+-    keyboardVisible = YES;
+-    if (textField.window) {
+-        showingKeyboard = YES;
+-        [textField becomeFirstResponder];
+-        showingKeyboard = NO;
++    if (keyboardDesiredVisible) {
++        /* Repeated game intent is the public signal available for recovering
++         * an RTI token invalidated in place (for example after switching the
++         * active keyboard). Renew at most once per request burst. */
++        [self scheduleTextInputResponderRefresh];
++        return;
+     }
++
++    keyboardDesiredVisible = YES;
++    [self cancelTextInputResponderRefresh];
++    ++keyboardReconcileGeneration;
++    keyboardReconcileAttempts = 0;
++    keyboardReconciliationPending = NO;
++    [self reconcileKeyboardPresentation];
+ }
+
+ /* hide onscreen virtual keyboard */
+ - (void)hideKeyboard
+ {
+-    keyboardVisible = NO;
+-    [textField resignFirstResponder];
++    if (!keyboardDesiredVisible) {
++        [self cancelTextInputResponderRefresh];
++        [self invalidateTextInputResponder];
++        return;
++    }
++
++    keyboardDesiredVisible = NO;
++    [self cancelTextInputResponderRefresh];
++    ++keyboardReconcileGeneration;
++    keyboardReconcileAttempts = 0;
++    keyboardReconciliationPending = NO;
++    [self invalidateTextInputResponder];
+ }
+
+ - (void)keyboardWillShow:(NSNotification *)notification
+ {
++    if (!textField.isFirstResponder) {
++        return;
++    }
++    keyboardPresentationState = UIKitKeyboardPresentationShowing;
+ #if !TARGET_OS_TV
+     CGRect kbrect = [[notification userInfo][UIKeyboardFrameEndUserInfoKey] CGRectValue];
+
+@@ -376,19 +956,59 @@ SDL_HideHomeIndicatorHintChanged(void *userdata, const char *name, const char *o
+
+     [self setKeyboardHeight:(int)kbrect.size.height];
+ #endif
++
++}
++
++- (void)keyboardDidShow:(NSNotification *)notification
++{
++    if (!textField.isFirstResponder) {
++        return;
++    }
++    keyboardPresentationState = UIKitKeyboardPresentationShown;
++    keyboardReconcileAttempts = 0;
++    keyboardReconciliationPending = NO;
+ }
+
+ - (void)keyboardWillHide:(NSNotification *)notification
+ {
+-    if (!showingKeyboard && !rotatingOrientation) {
+-        SDL_StopTextInput();
++    if (!textField.isFirstResponder && keyboardDesiredVisible) {
++        return;
+     }
++    keyboardPresentationState = UIKitKeyboardPresentationHiding;
+     [self setKeyboardHeight:0];
+ }
+
++- (void)keyboardDidHide:(NSNotification *)notification
++{
++    if (keyboardDesiredVisible && textField.isFirstResponder &&
++        [UIApplication sharedApplication].applicationState ==
++            UIApplicationStateActive) {
++        /* UIKit can hide the software keyboard while preserving the valid
++         * responder session (hardware keyboard, emoji switch, transient
++         * system UI). Never tear that session down from a global notification. */
++        keyboardPresentationState = UIKitKeyboardPresentationShown;
++        return;
++    }
++
++    keyboardPresentationState = UIKitKeyboardPresentationHidden;
++    if (keyboardDesiredVisible && !rotatingOrientation &&
++        [UIApplication sharedApplication].applicationState ==
++            UIApplicationStateActive) {
++        [self scheduleKeyboardReconciliation];
++    }
++}
++
+ - (void)textFieldTextDidChange:(NSNotification *)notification
+ {
++    if (notification.object != textField || resettingTextField ||
++        !keyboardDesiredVisible) {
++        return;
++    }
++
+     if (textField.markedTextRange == nil) {
++        UIKit_RecordTextInputCallback(
++            committedText.length,
++            textField.text.length);
+         NSUInteger compareLength = SDL_min(textField.text.length, committedText.length);
+         NSUInteger matchLength;
+
+@@ -402,8 +1022,8 @@ SDL_HideHomeIndicatorHintChanged(void *userdata, const char *name, const char *o
+             size_t deleteLength = SDL_utf8strlen([[committedText substringFromIndex:matchLength] UTF8String]);
+             while (deleteLength > 0) {
+                 /* Send distinct down and up events for each backspace action */
+-                SDL_SendKeyboardKey(SDL_PRESSED, SDL_SCANCODE_BACKSPACE);
+-                SDL_SendKeyboardKey(SDL_RELEASED, SDL_SCANCODE_BACKSPACE);
++                SDL_SendVirtualKeyboardKey(SDL_PRESSED, SDL_SCANCODE_BACKSPACE);
++                SDL_SendVirtualKeyboardKey(SDL_RELEASED, SDL_SCANCODE_BACKSPACE);
+                 --deleteLength;
+             }
+         }
+@@ -420,7 +1040,15 @@ SDL_HideHomeIndicatorHintChanged(void *userdata, const char *name, const char *o
+             }
+             SDL_SendKeyboardText([pendingText UTF8String]);
+         }
++        /* Keep the hidden field bounded after every committed edit. Marked
++         * text is left untouched above until UIKit finalizes the candidate. */
++        resettingTextField = YES;
++        textField.text = obligateForBackspace;
++        UITextPosition *sentinelEnd = textField.endOfDocument;
++        textField.selectedTextRange =
++            [textField textRangeFromPosition:sentinelEnd toPosition:sentinelEnd];
+         committedText = textField.text;
++        resettingTextField = NO;
+     }
+ }
+
+@@ -461,11 +1089,25 @@ SDL_HideHomeIndicatorHintChanged(void *userdata, const char *name, const char *o
+ /* UITextFieldDelegate method.  Invoked when user types something. */
+ - (BOOL)textField:(UITextField *)_textField shouldChangeCharactersInRange:(NSRange)range replacementString:(NSString *)string
+ {
+-    if (textField.markedTextRange == nil) {
+-        if (textField.text.length < 16) {
+-            textField.text = obligateForBackspace;
+-            committedText = textField.text;
+-        }
++    if (_textField == textField && !resettingTextField &&
++        keyboardDesiredVisible && textField.isFirstResponder &&
++        textField.markedTextRange == nil &&
++        string.length == 0 && range.length > 0) {
++        /* Handle delete before UIKit mutates the one-character sentinel.
++         * Modern RTI may suppress TextDidChange while switching input modes;
++         * the delegate callback is the deterministic edit boundary. */
++        SDL_SendVirtualKeyboardKey(SDL_PRESSED, SDL_SCANCODE_BACKSPACE);
++        SDL_SendVirtualKeyboardKey(SDL_RELEASED, SDL_SCANCODE_BACKSPACE);
++        UIKit_RecordTextInputCallback(1, 0);
++
++        resettingTextField = YES;
++        textField.text = obligateForBackspace;
++        UITextPosition *sentinelEnd = textField.endOfDocument;
++        textField.selectedTextRange =
++            [textField textRangeFromPosition:sentinelEnd toPosition:sentinelEnd];
++        committedText = textField.text;
++        resettingTextField = NO;
++        return NO;
+     }
+     return YES;
+ }
+@@ -508,46 +1150,61 @@ SDL_bool UIKit_HasScreenKeyboardSupport(_THIS)
+ void UIKit_ShowScreenKeyboard(_THIS, SDL_Window *window)
+ {
+     @autoreleasepool {
+-        SDL_uikitviewcontroller *vc = GetWindowViewController(window);
+-        [vc showKeyboard];
++        UIKit_KeyboardPerformOnMainThread(^{
++            SDL_uikitviewcontroller *vc = GetWindowViewController(window);
++            [vc showKeyboard];
++        });
+     }
+ }
+
+ void UIKit_HideScreenKeyboard(_THIS, SDL_Window *window)
+ {
+     @autoreleasepool {
+-        SDL_uikitviewcontroller *vc = GetWindowViewController(window);
+-        [vc hideKeyboard];
++        UIKit_KeyboardPerformOnMainThread(^{
++            SDL_uikitviewcontroller *vc = GetWindowViewController(window);
++            [vc hideKeyboard];
++        });
+     }
+ }
+
+ SDL_bool UIKit_IsScreenKeyboardShown(_THIS, SDL_Window *window)
+ {
++    __block SDL_bool keyboardShown = SDL_FALSE;
++
+     @autoreleasepool {
+-        SDL_uikitviewcontroller *vc = GetWindowViewController(window);
+-        if (vc != nil) {
+-            return vc.keyboardVisible;
+-        }
+-        return SDL_FALSE;
++        UIKit_KeyboardPerformOnMainThread(^{
++            SDL_uikitviewcontroller *vc = GetWindowViewController(window);
++            if (vc != nil) {
++                keyboardShown = vc.keyboardVisible;
++            }
++        });
+     }
++
++    return keyboardShown;
+ }
+
+ void UIKit_SetTextInputRect(_THIS, const SDL_Rect *rect)
+ {
++    SDL_Rect textInputRect;
++
+     if (!rect) {
+         SDL_InvalidParamError("rect");
+         return;
+     }
+
++    textInputRect = *rect;
++
+     @autoreleasepool {
+-        SDL_uikitviewcontroller *vc = GetWindowViewController(SDL_GetFocusWindow());
+-        if (vc != nil) {
+-            vc.textInputRect = *rect;
++        UIKit_KeyboardPerformOnMainThread(^{
++            SDL_uikitviewcontroller *vc = GetWindowViewController(SDL_GetFocusWindow());
++            if (vc != nil) {
++                vc.textInputRect = textInputRect;
+
+-            if (vc.keyboardVisible) {
+-                [vc updateKeyboard];
++                if (vc.keyboardVisible) {
++                    [vc updateKeyboard];
++                }
+             }
+-        }
++        });
+     }
+ }
+
+diff --git a/src/video/uikit/SDL_uikitmodes.m b/src/video/uikit/SDL_uikitmodes.m
+index e60bada..7530c47 100644
+--- a/src/video/uikit/SDL_uikitmodes.m
++++ b/src/video/uikit/SDL_uikitmodes.m
+@@ -333,13 +333,22 @@ int UIKit_AddDisplay(UIScreen *uiscreen, SDL_bool send_event)
+ 
+ void UIKit_DelDisplay(UIScreen *uiscreen)
+ {
++    SDL_VideoDevice *_this = SDL_GetVideoDevice();
+     int i;
+ 
+-    for (i = 0; i < SDL_GetNumVideoDisplays(); ++i) {
+-        SDL_DisplayData *data = (__bridge SDL_DisplayData *)SDL_GetDisplayDriverData(i);
++    if (!_this) {
++        return;
++    }
++    for (i = 0; i < _this->num_displays; ++i) {
++        SDL_DisplayData *data = (__bridge SDL_DisplayData *)_this->displays[i].driverdata;
+ 
+         if (data && data.uiscreen == uiscreen) {
+-            CFRelease(SDL_GetDisplayDriverData(i));
++            /* SDL_DelVideoDisplay() frees driverdata itself for any display
++             * but the last. Clear it after the CFRelease, as upstream SDL
++             * does: iPadOS 26 moves a resized window to a new UIScreen and
++             * disconnects the old one, so this freed it twice and crashed. */
++            CFRelease(_this->displays[i].driverdata);
++            _this->displays[i].driverdata = NULL;
+             SDL_DelVideoDisplay(i);
+             return;
+         }

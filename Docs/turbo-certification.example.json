@@ -1,0 +1,19 @@
+{
+  "allowedScales": [
+    1250
+  ],
+  "audioPolicy": "mutedOutput",
+  "backend": "linkedMKXP",
+  "certifiedAt": "2026-07-27T00:00:00Z",
+  "certifiesWholeRuntime": true,
+  "engineSourceFingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "evidenceSHA256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "gameContentFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "hostBuildFingerprint": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "nativeControlStrategy": "hostOnly",
+  "platform": "iOS",
+  "profileIdentifier": "replace_me",
+  "runtimeConfigurationAlgorithm": "rpgmr-turbo-runtime-config-v1",
+  "runtimeConfigurationFingerprint": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+  "schemaVersion": 2
+}

@@ -1,0 +1,38 @@
+{
+  "source": {
+    "url": "https://data.iana.org/time-zones/tzcode-latest.tar.gz",
+    "sha256": "cc3d27ca2a0d8399504551b920970d80af83bfb9c216e8082a15491921935d54",
+    "version": "2026e",
+    "files": {
+      "LICENSE": "0613408568889f5739e5ae252b722a2659c02002839ad970a63dc5e9174b27cf",
+      "Makefile": "f30f20835743b5195fa2f5395416889409c5537fac05fab503424592a273c6fe",
+      "tzcode-latest.tar.gz": "cc3d27ca2a0d8399504551b920970d80af83bfb9c216e8082a15491921935d54",
+      "localtime.c": "cf0dcbb03cdd04beb0c0fc771a5f7fd0550145cf0a54cdd31fc9a03a1b7861b1",
+      "private.h": "dcf3a0041cebf13bebdf4c8e4d1163b7fb4751a16b9f9ebde2cbf79e63b3b4ff",
+      "README": "38b3f33eaddff624727c5bb238542bf448b1b5f446a31085c1ce34942819d328",
+      "version": "af35b79aa1b21f258217dc39db156c783db83fd78afd095c5426061993877063",
+      "tzfile.h": "449eceb0318327d7e885c9ab537a88084c98f03735758e4cf3e9ad1ebae79a1c"
+    }
+  },
+  "upstreamFiles": {
+    "LICENSE": "0613408568889f5739e5ae252b722a2659c02002839ad970a63dc5e9174b27cf",
+    "README": "38b3f33eaddff624727c5bb238542bf448b1b5f446a31085c1ce34942819d328",
+    "version": "af35b79aa1b21f258217dc39db156c783db83fd78afd095c5426061993877063",
+    "localtime.c": "cf0dcbb03cdd04beb0c0fc771a5f7fd0550145cf0a54cdd31fc9a03a1b7861b1",
+    "private.h": "dcf3a0041cebf13bebdf4c8e4d1163b7fb4751a16b9f9ebde2cbf79e63b3b4ff",
+    "tzfile.h": "449eceb0318327d7e885c9ab537a88084c98f03735758e4cf3e9ad1ebae79a1c",
+    "tzdir.h": "f2a50f030ba9e0dd1bc422ea94ed90c85aa64423f535d0416bb12273d04b7db1"
+  },
+  "candidateFiles": {
+    "LICENSE": "0613408568889f5739e5ae252b722a2659c02002839ad970a63dc5e9174b27cf",
+    "README": "38b3f33eaddff624727c5bb238542bf448b1b5f446a31085c1ce34942819d328",
+    "version": "af35b79aa1b21f258217dc39db156c783db83fd78afd095c5426061993877063",
+    "localtime.c": "534abc16ebf23f8ba8a8f4ccbd4d9269b149ef788dc20a316b1759ef1d615c74",
+    "private.h": "dcf3a0041cebf13bebdf4c8e4d1163b7fb4751a16b9f9ebde2cbf79e63b3b4ff",
+    "tzfile.h": "449eceb0318327d7e885c9ab537a88084c98f03735758e4cf3e9ad1ebae79a1c",
+    "tzdir.h": "f2a50f030ba9e0dd1bc422ea94ed90c85aa64423f535d0416bb12273d04b7db1"
+  },
+  "patchSHA256": "7f646b9859dec3f807f9553b74c9496b67c2144558c980362c5da3359c22cb3b",
+  "status": "candidate-not-linked",
+  "change": "Reduce leap-day terms modulo7 before narrowing weekday into int. No timezone/formating integration."
+}

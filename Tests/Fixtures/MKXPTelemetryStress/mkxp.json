@@ -1,0 +1,8 @@
+{
+  "customScript": "telemetry_stress.rb",
+  "preloadScript": ["../../../ThirdParty/mkxp-z/scripts/preload/mkxp_wrap.rb"],
+  "rgssVersion": 1,
+  "title": "RPGMR telemetry stress",
+  "fixedAspectRatio": true,
+  "vsync": false
+}

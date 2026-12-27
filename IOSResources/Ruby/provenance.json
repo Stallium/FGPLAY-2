@@ -1,0 +1,13 @@
+{
+  "source": "MRI 3.1.3 mkconfig.rb output from the verified iOS core build",
+  "sourceSHA256": "385464e1b9c42deab2a1e06177a2a0e1aef0ba1cf3b02ff92ca013171a26cef4",
+  "sameGeneratedSourceInDeviceAndSimulator": true,
+  "runtimeSHA256": "84c95268d75da820dfbfb03d7e26b8acddd7ec58c5169be40d924aaa2c58ae1a",
+  "changes": [
+    "relocatable TOPDIR/prefix/rubylibdir",
+    "replace build-user installation prefix with $(prefix)",
+    "disable host SDK subprocess probe"
+  ],
+  "license": "Ruby license, see Licenses and THIRD_PARTY_NOTICES.md",
+  "scope": "Configuration module only; not a claim of native extension installation support"
+}

@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "libraries": [
+    { "name": "empty", "gameCount": 0 },
+    { "name": "typical", "gameCount": 8 },
+    { "name": "stress", "gameCount": 60 }
+  ],
+  "artworkCases": [
+    { "name": "landscape-4x3", "kind": "valid", "width": 2048, "height": 1536 },
+    { "name": "portrait", "kind": "valid", "width": 1536, "height": 2048 },
+    { "name": "oversized-8k", "kind": "valid", "width": 8192, "height": 8192 },
+    { "name": "corrupt", "kind": "corrupt" },
+    { "name": "missing", "kind": "missing" }
+  ]
+}

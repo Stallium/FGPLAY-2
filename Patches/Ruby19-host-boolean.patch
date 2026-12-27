@@ -1,0 +1,15 @@
+diff --git a/tool/mkconfig.rb b/tool/mkconfig.rb
+--- a/tool/mkconfig.rb
++++ b/tool/mkconfig.rb
+@@ -26,2 +26,2 @@
+-fast = {'prefix'=>TRUE, 'ruby_install_name'=>TRUE, 'INSTALL'=>TRUE, 'EXEEXT'=>TRUE}
++fast = {'prefix'=>true, 'ruby_install_name'=>true, 'INSTALL'=>true, 'EXEEXT'=>true}
+ print %[
+diff --git a/template/fake.rb.in b/template/fake.rb.in
+--- a/template/fake.rb.in
++++ b/template/fake.rb.in
+@@ -17,3 +17,3 @@
+ __saved_load_path = $LOAD_PATH.dup
+-$LOAD_PATH.reject! { |p| p == '.' || p == '' || File.expand_path(p) == File.expand_path('.') }
++$LOAD_PATH.reject! { |p| p == '.' || p == '' || File.identical?(p, '.') }
+ require 'rbconfig'

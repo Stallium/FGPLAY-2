@@ -1,0 +1,617 @@
+--- a/thread_pthread.h
++++ b/thread_pthread.h
+@@ -70,9 +70,9 @@
+ } rb_global_vm_lock_t;
+ 
+ 
+-#if __STDC_VERSION__ >= 201112
++#if !defined(RPGMR_USE_PTHREAD_TLS) && __STDC_VERSION__ >= 201112
+   #define RB_THREAD_LOCAL_SPECIFIER _Thread_local
+-#elif defined(__GNUC__)
++#elif !defined(RPGMR_USE_PTHREAD_TLS) && defined(__GNUC__)
+   /* note that ICC (linux) and Clang are covered by __GNUC__ */
+   #define RB_THREAD_LOCAL_SPECIFIER __thread
+ #else
+--- a/thread_pthread.c
++++ b/thread_pthread.c
+@@ -402,7 +402,11 @@
+         rb_native_cond_destroy(&gvl->switch_cond);
+         rb_native_mutex_destroy(&gvl->lock);
+     }
++#if !defined(RPGMR_USE_PTHREAD_TLS)
+     clear_thread_cache_altstack();
++#endif
++    /* The session variant joins workers before VM destruction. A different
++     * thread must not free their still-registered alternate stacks. */
+ }
+ 
+ #if defined(HAVE_WORKING_FORK)
+@@ -1024,10 +1028,41 @@
+ #define USE_NATIVE_THREAD_INIT 1
+ #endif
+ 
++/* Disposable-session prototype: retain join handles until the native entry
++ * point has actually returned, including the MRI thread-cache wait. */
++struct rpgmr_worker {
++    pthread_t id;
++    rb_thread_t *initial;
++    int done;
++    struct rpgmr_worker *next;
++};
++static pthread_mutex_t rpgmr_workers_lock = PTHREAD_MUTEX_INITIALIZER;
++static struct rpgmr_worker *rpgmr_workers;
++static int rpgmr_cache_shutdown;
++
++static void rpgmr_reap_workers(int all) {
++    for (;;) {
++        struct rpgmr_worker **cursor, *worker = NULL;
++        pthread_mutex_lock(&rpgmr_workers_lock);
++        for (cursor = &rpgmr_workers; *cursor; cursor = &(*cursor)->next) {
++            if (all || (*cursor)->done) {
++                worker = *cursor;
++                *cursor = worker->next;
++                break;
++            }
++        }
++        pthread_mutex_unlock(&rpgmr_workers_lock);
++        if (!worker) break;
++        if (pthread_join(worker->id, NULL)) abort();
++        free(worker);
++    }
++}
++
+ static void *
+ thread_start_func_1(void *th_ptr)
+ {
+-    rb_thread_t *th = th_ptr;
++    struct rpgmr_worker *worker = th_ptr;
++    rb_thread_t *th = worker->initial;
+     RB_ALTSTACK_INIT(void *altstack, th->altstack);
+ #if USE_THREAD_CACHE
+   thread_start:
+@@ -1057,6 +1092,9 @@
+ #else
+     RB_ALTSTACK_FREE(altstack);
+ #endif
++    pthread_mutex_lock(&rpgmr_workers_lock);
++    worker->done = 1;
++    pthread_mutex_unlock(&rpgmr_workers_lock);
+     return 0;
+ }
+ 
+@@ -1103,7 +1141,7 @@
+     end = native_cond_timeout(&entry.cond, end);
+ 
+     rb_native_mutex_lock(&thread_cache_lock);
+-    {
++    if (!rpgmr_cache_shutdown) {
+         list_add(&cached_thread_head, &entry.node);
+ 
+         native_cond_timedwait(&entry.cond, &thread_cache_lock, &end);
+@@ -1169,6 +1207,7 @@
+ {
+     int err = 0;
+ 
++    rpgmr_reap_workers(0);
+     if (use_cached_thread(th)) {
+ 	thread_debug("create (use cached thread): %p\n", (void *)th);
+     }
+@@ -1192,9 +1231,19 @@
+ # ifdef HAVE_PTHREAD_ATTR_SETINHERITSCHED
+ 	CHECK_ERR(pthread_attr_setinheritsched(&attr, PTHREAD_INHERIT_SCHED));
+ # endif
+-	CHECK_ERR(pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED));
+-
+-        err = pthread_create(&th->thread_id, &attr, thread_start_func_1, th);
++        struct rpgmr_worker *worker = calloc(1, sizeof(*worker));
++        if (!worker) { pthread_attr_destroy(&attr); return ENOMEM; }
++        worker->initial = th;
++        CHECK_ERR(pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_JOINABLE));
++        pthread_mutex_lock(&rpgmr_workers_lock);
++        err = pthread_create(&th->thread_id, &attr, thread_start_func_1, worker);
++        if (!err) {
++            worker->id = th->thread_id;
++            worker->next = rpgmr_workers;
++            rpgmr_workers = worker;
++        }
++        pthread_mutex_unlock(&rpgmr_workers_lock);
++        if (err) free(worker);
+ 	thread_debug("create: %p (%d)\n", (void *)th, err);
+ 	/* should be done in the created thread */
+ 	fill_thread_id_str(th);
+@@ -2306,3 +2355,40 @@
+     return rb_thread_create(ubf_caller, 0);
+ }
+ #endif /* THREAD_SYSTEM_DEPENDENT_IMPLEMENTATION */
++
++/* Disposable experiment only: invoked after ruby_cleanup on the owning
++ * pthread, before unloading the image. Never a substitute for joining Ruby
++ * workers or releasing external callbacks. */
++#if defined(RPGMR_USE_PTHREAD_TLS)
++void rpgmr_quiesce_native_workers(void) {
++#if USE_THREAD_CACHE
++    struct cached_thread_entry *entry;
++    rb_native_mutex_lock(&thread_cache_lock);
++    rpgmr_cache_shutdown = 1;
++    list_for_each(&cached_thread_head, entry, node) {
++        rb_native_cond_signal(&entry->cond);
++    }
++    rb_native_mutex_unlock(&thread_cache_lock);
++#endif
++    rpgmr_reap_workers(1);
++}
++
++__attribute__((visibility("default"))) void rpgmr_dispose_native_tls(void) {
++    rpgmr_quiesce_native_workers();
++    /* The embedding host has restored its signal handlers before this hook.
++     * ruby_cleanup already joined the timer worker. */
++    signal_self_pipe.owner_process = 0;
++    CLOSE_INVALIDATE_PAIR(signal_self_pipe.normal);
++    CLOSE_INVALIDATE_PAIR(signal_self_pipe.ub_main);
++    ubf_timer_invalidate();
++    pthread_setspecific(ruby_native_thread_key, NULL);
++    pthread_setspecific(ruby_current_ec_key, NULL);
++    pthread_key_delete(ruby_native_thread_key);
++    pthread_key_delete(ruby_current_ec_key);
++    extern void rpgmr_syntax_tls_dispose(void);
++    rpgmr_syntax_tls_dispose();
++    extern void rpgmr_dispose_transient_heap(void);
++    rpgmr_dispose_transient_heap();
++    rpgmr_session_zone_destroy();
++}
++#endif
+--- a/vm_eval.c
++++ b/vm_eval.c
+@@ -1,5 +1,28 @@
+ RUBY_FUNC_EXPORTED unsigned int mkxp_syntax_transform_target_ruby_version_major = -1, mkxp_syntax_transform_target_ruby_version_minor = -1, mkxp_syntax_transform_target_ruby_version_teeny = -1;
+ 
++#if defined(RPGMR_USE_PTHREAD_TLS)
++static pthread_key_t rpgmr_syntax_key;
++static pthread_once_t rpgmr_syntax_once = PTHREAD_ONCE_INIT;
++static int rpgmr_syntax_initialized;
++static void rpgmr_syntax_init(void) {
++    if (pthread_key_create(&rpgmr_syntax_key, NULL) != 0) abort();
++    rpgmr_syntax_initialized = 1;
++}
++RUBY_FUNC_EXPORTED int rpgmr_syntax_next_eval_get(void) {
++    pthread_once(&rpgmr_syntax_once, rpgmr_syntax_init);
++    return (int)(intptr_t)pthread_getspecific(rpgmr_syntax_key);
++}
++RUBY_FUNC_EXPORTED void rpgmr_syntax_next_eval_set(int value) {
++    pthread_once(&rpgmr_syntax_once, rpgmr_syntax_init);
++    if (pthread_setspecific(rpgmr_syntax_key, (void *)(intptr_t)value) != 0) abort();
++}
++RUBY_FUNC_EXPORTED void rpgmr_syntax_tls_dispose(void) {
++    if (rpgmr_syntax_initialized) {
++        pthread_setspecific(rpgmr_syntax_key, NULL);
++        pthread_key_delete(rpgmr_syntax_key);
++    }
++}
++#else
+ RUBY_FUNC_EXPORTED
+ #if __STDC_VERSION__ >= 202311L
+ thread_local
+@@ -7,6 +30,9 @@
+ _Thread_local
+ #endif
+ int mkxp_syntax_transform_next_eval = 0;
++#define rpgmr_syntax_next_eval_get() mkxp_syntax_transform_next_eval
++#define rpgmr_syntax_next_eval_set(value) (mkxp_syntax_transform_next_eval = (value))
++#endif
+ 
+ /**********************************************************************
+ 
+@@ -1718,14 +1744,14 @@
+     }
+ 
+     /* If eval() or instance_eval() is called while mkxp_syntax_transform_next_eval is positive, enable syntax transform for this call and immediately set mkxp_syntax_transform_next_eval to 0 */
+-    if (mkxp_syntax_transform_next_eval > 0) {
++    if (rpgmr_syntax_next_eval_get() > 0) {
+         void mkxp_parser_enable_syntax_transform(VALUE);
+-        mkxp_syntax_transform_next_eval = 0;
++        rpgmr_syntax_next_eval_set(0);
+         mkxp_parser_enable_syntax_transform(parser);
+     }
+     /* If eval() or instance_eval() is called while mkxp_syntax_transform_next_eval is negative, disable syntax transform for this call and immediately set mkxp_syntax_transform_next_eval to 0 */
+-    else if (mkxp_syntax_transform_next_eval < 0) {
+-        mkxp_syntax_transform_next_eval = 0;
++    else if (rpgmr_syntax_next_eval_get() < 0) {
++        rpgmr_syntax_next_eval_set(0);
+     }
+     /* If code with syntax transform enabled calls eval() or instance_eval(), propagate the syntax transform into the eval() or instance_eval() call */
+     else if (parent->body->param.flags.mkxp_syntax_transform_flag) {
+--- a/gc.c
++++ b/gc.c
+@@ -1760,8 +1760,11 @@
+ 	}
+     }
+     if (heap_pages_sorted) {
++        /* heap_page_free decrements heap_allocated_pages. Capture the initial
++         * count so an embedded session releases every page, not just half. */
++        const size_t pages_to_free = heap_allocated_pages;
+ 	size_t i;
+-	for (i = 0; i < heap_allocated_pages; ++i) {
++	for (i = 0; i < pages_to_free; ++i) {
+ 	    heap_page_free(objspace, heap_pages_sorted[i]);
+ 	}
+ 	free(heap_pages_sorted);
+@@ -4168,7 +4171,11 @@
+ 		if (!DATA_PTR(p) || !RANY(p)->as.data.dfree) break;
+                 if (rb_obj_is_thread(vp)) break;
+                 if (rb_obj_is_mutex(vp)) break;
+-                if (rb_obj_is_fiber(vp)) break;
++                if (rb_obj_is_fiber(vp)) {
++                    extern void rpgmr_dispose_nonroot_fiber(VALUE);
++                    rpgmr_dispose_nonroot_fiber(vp);
++                    break;
++                }
+                 if (rb_obj_is_main_ractor(vp)) break;
+                 if (RTYPEDDATA_P(vp)) {
+ 		    RDATA(p)->dfree = RANY(p)->as.typeddata.type->function.dfree;
+@@ -4202,6 +4209,8 @@
+ 	finalize_list(objspace, heap_pages_deferred_final);
+     }
+ 
++    extern void rpgmr_dispose_shared_fiber_pool(void);
++    rpgmr_dispose_shared_fiber_pool();
+     st_free_table(finalizer_table);
+     finalizer_table = 0;
+     ATOMIC_SET(finalizing, 0);
+@@ -8850,9 +8859,11 @@
+ #endif
+ }
+ 
++#include "session-gc-observer.h"
+ static int
+ garbage_collect(rb_objspace_t *objspace, unsigned int reason)
+ {
++    RPGMR_OBSERVE_GC();
+     int ret;
+ 
+     RB_VM_LOCK_ENTER();
+@@ -13710,3 +13721,5 @@
+ #endif
+     return ruby_xrealloc2_body(ptr, n, new_size);
+ }
++
++void rpgmr_release_aligned_mapping(void *ptr, size_t size) { rb_aligned_free(ptr, size); }
+--- a/cont.c
++++ b/cont.c
+@@ -3316,3 +3316,27 @@
+ }
+ 
+ RUBY_SYMBOL_EXPORT_END
++
++/* Session prototype: called with Ruby teardown under way and all Ruby threads
++ * stopped. Pthread-backed suspended Fibers must be joined before VM disposal. */
++void rpgmr_dispose_nonroot_fiber(VALUE obj) {
++    rb_fiber_t *fiber = DATA_PTR(obj);
++    /* Root fibers borrow the host pthread stack; only resumed non-root fibers
++     * acquire a pool stack. Cover native arm64 as well as pthread coroutines. */
++    if (fiber && fiber->stack.base) {
++        coroutine_destroy(&fiber->context);
++        fiber_stack_release(fiber);
++        fiber->status = FIBER_TERMINATED;
++    }
++}
++void rpgmr_dispose_shared_fiber_pool(void) {
++    struct fiber_pool_allocation *allocation = shared_fiber_pool.allocations;
++    if (shared_fiber_pool.used != 0) abort();
++    while (allocation) {
++        struct fiber_pool_allocation *next = allocation->next;
++        if (munmap(allocation->base, allocation->stride * allocation->count)) abort();
++        ruby_xfree(allocation);
++        allocation = next;
++    }
++    memset(&shared_fiber_pool, 0, sizeof(shared_fiber_pool));
++}
+--- a/transient_heap.c
++++ b/transient_heap.c
+@@ -989,3 +989,20 @@
+     transient_heap_verify(theap);
+ }
+ #endif /* USE_TRANSIENT_HEAP */
++
++/* MRI's process-lifetime arena is outside malloc. Release it only after the
++ * VM and its native threads have finished, while the image is still loaded. */
++void rpgmr_dispose_transient_heap(void) {
++#if USE_TRANSIENT_HEAP
++#if TRANSIENT_HEAP_DEBUG_INFINITE_BLOCK
++#error Disposable session prototype requires the bounded transient heap.
++#else
++    extern void rpgmr_release_aligned_mapping(void *, size_t);
++    if (global_transient_heap.arena) {
++        rpgmr_release_aligned_mapping(global_transient_heap.arena, TRANSIENT_HEAP_TOTAL_SIZE);
++    }
++    free(global_transient_heap.promoted_objects);
++    memset(&global_transient_heap, 0, sizeof(global_transient_heap));
++#endif
++#endif
++}
+--- a/missing/setproctitle.c
++++ b/missing/setproctitle.c
+@@ -63,9 +63,9 @@
+ #define SPT_PSTAT	1	/* use pstat(PSTAT_SETCMD, ...) */
+ #define SPT_REUSEARGV	2	/* cover argv with title information */
+ 
+-#ifndef SPT_TYPE
+-# define SPT_TYPE	SPT_NONE
+-#endif
++/* Embedded VM must not replace process-owned argv/environ storage. */
++#undef SPT_TYPE
++#define SPT_TYPE SPT_NONE
+ 
+ #ifndef SPT_PADCHAR
+ # define SPT_PADCHAR	'\0'
+--- a/vm_core.h
++++ b/vm_core.h
+@@ -133,7 +133,12 @@
+ void *rb_allocate_sigaltstack(void);
+ void *rb_register_sigaltstack(void *);
+ #  define RB_ALTSTACK_INIT(var, altstack) var = rb_register_sigaltstack(altstack)
+-#  define RB_ALTSTACK_FREE(var) free(var)
++#  if defined(RPGMR_USE_PTHREAD_TLS)
++void rpgmr_free_sigaltstack(void *);
++#    define RB_ALTSTACK_FREE(var) rpgmr_free_sigaltstack(var)
++#  else
++#    define RB_ALTSTACK_FREE(var) free(var)
++#  endif
+ #  define RB_ALTSTACK(var)  var
+ #else /* noop */
+ #  define RB_ALTSTACK_INIT(var, altstack)
+--- a/signal.c
++++ b/signal.c
+@@ -419,6 +419,10 @@
+ static int signal_ignored(int sig);
+ static void signal_enque(int sig);
+ 
++#ifdef RPGMR_PRIVATE_SIGNAL_DOMAIN
++static VALUE rpgmr_session_self_kill(int, const VALUE *, int);
++#endif
++
+ VALUE
+ rb_f_kill(int argc, const VALUE *argv)
+ {
+@@ -440,6 +444,10 @@
+     }
+ 
+     if (argc <= 1) return INT2FIX(0);
++
++#ifdef RPGMR_PRIVATE_SIGNAL_DOMAIN
++    return rpgmr_session_self_kill(argc, argv, sig);
++#endif
+ 
+     if (sig < 0) {
+ 	sig = -sig;
+@@ -565,6 +573,27 @@
+     if (!altstack) rb_memerror();
+     return altstack;
+ }
++
++#if defined(RPGMR_USE_PTHREAD_TLS)
++/* Session workers survive ruby_cleanup. Never leave their kernel signal-stack
++ * registration pointing into freed Ruby memory, even before host restoration.
++ * Cached workers release their own stacks before returning and being joined. */
++void
++rpgmr_free_sigaltstack(void *altstack)
++{
++    stack_t current;
++    if (!altstack) return;
++    if (sigaltstack(NULL, &current) != 0) abort();
++    if (!(current.ss_flags & SS_DISABLE) && current.ss_sp == altstack) {
++        stack_t disabled;
++        memset(&disabled, 0, sizeof(disabled));
++        disabled.ss_flags = SS_DISABLE;
++        disabled.ss_size = MINSIGSTKSZ;
++        if (sigaltstack(&disabled, NULL) != 0) abort();
++    }
++    free(altstack);
++}
++#endif
+ 
+ /* alternate stack for SIGSEGV */
+ void *
+@@ -1653,3 +1682,7 @@
+         return grantpt(masterfd);
+     }
+ }
++
++#ifdef RPGMR_PRIVATE_SIGNAL_DOMAIN
++#include "session-ruby-signal-policy.h"
++#endif
+--- a/eval.c
++++ b/eval.c
+@@ -261,10 +261,28 @@
+     EC_POP_TAG();
+     th = th0;
+     rb_thread_stop_timer_thread();
++#if defined(RPGMR_USE_PTHREAD_TLS)
++    /* Ruby threads are terminated above. Reap their native cache epilogues
++     * while VM locks and signal-stack ownership are still valid. */
++    extern void rpgmr_quiesce_native_workers(void);
++    rpgmr_quiesce_native_workers();
++#endif
++#ifdef RPGMR_PRIVATE_SIGNAL_DOMAIN
++    /* Every timer/worker is joined before handlers lose their VM. A failed
++     * gate leaves the VM allocated for host quarantine, never bulk disposal. */
++    {
++        extern int rpgmr_session_signals_disarm(void);
++        if (rpgmr_session_signals_disarm()) return EXIT_FAILURE;
++    }
++#endif
+     ruby_vm_destruct(th->vm);
++#ifdef RPGMR_PRIVATE_SIGNAL_DOMAIN
++    if (state) return rpgmr_session_cleanup_result(128 + state);
++#else
+     if (state) ruby_default_signal(state);
+-
+-    return sysex;
++#endif
++
++    return rpgmr_session_cleanup_result(sysex);
+ }
+ 
+ static int
+--- a/hash.c
++++ b/hash.c
+@@ -4835,10 +4835,13 @@
+ #undef getenv
+ #define getenv(n) rb_w32_ugetenv(n)
+ #elif defined(__APPLE__)
++#include "session-environment-ruby.h"
+ #undef environ
+ #define environ (*_NSGetEnviron())
+-#define GET_ENVIRON(e) (e)
+-#define FREE_ENVIRON(e)
++#define GET_ENVIRON(e) rpgmr_ruby_environment_read(&rpgmr_environment_guard, 0)
++#define FREE_ENVIRON(e) rpgmr_ruby_environment_release(&rpgmr_environment_guard)
++#undef getenv
++#define getenv(n) (rpgmr_ruby_environment_read(&rpgmr_environment_guard, (n))[0])
+ #else
+ extern char **environ;
+ #define GET_ENVIRON(e) (e)
+@@ -4890,6 +4893,7 @@
+ static VALUE
+ getenv_with_lock(const char *name)
+ {
++    volatile VALUE rpgmr_environment_guard __attribute__((cleanup(rpgmr_ruby_environment_release))) = Qnil;
+     VALUE ret;
+     ENV_LOCK();
+     {
+@@ -4903,6 +4907,7 @@
+ static bool
+ has_env_with_lock(const char *name)
+ {
++    volatile VALUE rpgmr_environment_guard __attribute__((cleanup(rpgmr_ruby_environment_release))) = Qnil;
+     const char *val;
+ 
+     ENV_LOCK();
+@@ -5106,6 +5111,7 @@
+ static int
+ envix(const char *nam)
+ {
++    volatile VALUE rpgmr_environment_guard __attribute__((cleanup(rpgmr_ruby_environment_release))) = Qnil;
+     // should be locked
+ 
+     register int i, len = strlen(nam);
+@@ -5183,6 +5189,7 @@
+ void
+ ruby_setenv(const char *name, const char *value)
+ {
++    volatile VALUE rpgmr_environment_guard __attribute__((cleanup(rpgmr_ruby_environment_release))) = Qnil;
+ #if defined(_WIN32)
+ # if defined(MINGW_HAS_SECURE_API) || RUBY_MSVCRT_VERSION >= 80
+ #   define HAVE__WPUTENV_S 1
+@@ -5442,6 +5449,7 @@
+ static VALUE
+ env_keys(int raw)
+ {
++    volatile VALUE rpgmr_environment_guard __attribute__((cleanup(rpgmr_ruby_environment_release))) = Qnil;
+     rb_encoding *enc = raw ? 0 : rb_locale_encoding();
+     VALUE ary = rb_ary_new();
+ 
+@@ -5487,6 +5495,7 @@
+ static VALUE
+ rb_env_size(VALUE ehash, VALUE args, VALUE eobj)
+ {
++    volatile VALUE rpgmr_environment_guard __attribute__((cleanup(rpgmr_ruby_environment_release))) = Qnil;
+     char **env;
+     long cnt = 0;
+ 
+@@ -5539,6 +5548,7 @@
+ static VALUE
+ env_values(void)
+ {
++    volatile VALUE rpgmr_environment_guard __attribute__((cleanup(rpgmr_ruby_environment_release))) = Qnil;
+     VALUE ary = rb_ary_new();
+ 
+     ENV_LOCK();
+@@ -5629,6 +5639,7 @@
+ static VALUE
+ env_each_pair(VALUE ehash)
+ {
++    volatile VALUE rpgmr_environment_guard __attribute__((cleanup(rpgmr_ruby_environment_release))) = Qnil;
+     long i;
+ 
+     RETURN_SIZED_ENUMERATOR(ehash, 0, 0, rb_env_size);
+@@ -5990,6 +6001,7 @@
+ static VALUE
+ env_inspect(VALUE _)
+ {
++    volatile VALUE rpgmr_environment_guard __attribute__((cleanup(rpgmr_ruby_environment_release))) = Qnil;
+     VALUE i;
+     VALUE str = rb_str_buf_new2("{");
+ 
+@@ -5999,7 +6011,7 @@
+         while (*env) {
+             char *s = strchr(*env, '=');
+ 
+-            if (env != environ) {
++            if (env != rpgmr_session_environment_read_entries(DATA_PTR(rpgmr_environment_guard))) {
+                 rb_str_buf_cat2(str, ", ");
+             }
+             if (s) {
+@@ -6032,6 +6044,7 @@
+ static VALUE
+ env_to_a(VALUE _)
+ {
++    volatile VALUE rpgmr_environment_guard __attribute__((cleanup(rpgmr_ruby_environment_release))) = Qnil;
+     VALUE ary = rb_ary_new();
+ 
+     ENV_LOCK();
+@@ -6069,6 +6082,7 @@
+ static int
+ env_size_with_lock(void)
+ {
++    volatile VALUE rpgmr_environment_guard __attribute__((cleanup(rpgmr_ruby_environment_release))) = Qnil;
+     int i = 0;
+ 
+     ENV_LOCK();
+@@ -6111,6 +6125,7 @@
+ static VALUE
+ env_empty_p(VALUE _)
+ {
++    volatile VALUE rpgmr_environment_guard __attribute__((cleanup(rpgmr_ruby_environment_release))) = Qnil;
+     bool empty = true;
+ 
+     ENV_LOCK();
+@@ -6207,6 +6222,7 @@
+ static VALUE
+ env_has_value(VALUE dmy, VALUE obj)
+ {
++    volatile VALUE rpgmr_environment_guard __attribute__((cleanup(rpgmr_ruby_environment_release))) = Qnil;
+     obj = rb_check_string_type(obj);
+     if (NIL_P(obj)) return Qnil;
+ 
+@@ -6250,6 +6266,7 @@
+ static VALUE
+ env_rassoc(VALUE dmy, VALUE obj)
+ {
++    volatile VALUE rpgmr_environment_guard __attribute__((cleanup(rpgmr_ruby_environment_release))) = Qnil;
+     obj = rb_check_string_type(obj);
+     if (NIL_P(obj)) return Qnil;
+ 
+@@ -6297,6 +6314,7 @@
+ static VALUE
+ env_key(VALUE dmy, VALUE value)
+ {
++    volatile VALUE rpgmr_environment_guard __attribute__((cleanup(rpgmr_ruby_environment_release))) = Qnil;
+     SafeStringValue(value);
+     VALUE str = Qnil;
+ 
+@@ -6324,6 +6342,7 @@
+ static VALUE
+ env_to_hash(void)
+ {
++    volatile VALUE rpgmr_environment_guard __attribute__((cleanup(rpgmr_ruby_environment_release))) = Qnil;
+     VALUE hash = rb_hash_new();
+ 
+     ENV_LOCK();
+@@ -6476,6 +6495,7 @@
+ static VALUE
+ env_shift(VALUE _)
+ {
++    volatile VALUE rpgmr_environment_guard __attribute__((cleanup(rpgmr_ruby_environment_release))) = Qnil;
+     VALUE result = Qnil;
+     VALUE key = Qnil;
+ 

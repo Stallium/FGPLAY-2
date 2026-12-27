@@ -1,0 +1,102 @@
+diff --git a/src/app_bridge.cpp b/src/app_bridge.cpp
+index 89bf315..15f8966 100644
+--- a/src/app_bridge.cpp
++++ b/src/app_bridge.cpp
+@@ -7,6 +7,7 @@
+ #include "audio.h"
+ #include "eventthread.h"
+ #include "config.h"
++#include <algorithm>
+ #include <atomic>
+ #include <cstring>
+ #include <mutex>
+@@ -69,6 +70,11 @@ static std::atomic<bool>  s_postloadEnabled{true};
+ // the enum.
+ static std::atomic<int>   s_syntaxTransformMode{MKXP_SYNTAX_TRANSFORM_UNSET};
+ 
++// Per-game FPS override supplied by the host. Zero preserves the config file
++// and game-script behavior. Certified profiles use a positive value so a
++// malformed developer mkxp.json cannot silently change gameplay speed.
++static std::atomic<int>   s_fixedFramerate{0};
++
+ // Per-game "force in-game keyboard scene" toggle. Default false
+ // (iOS soft keyboard handles name entry). Read by `pokemon_input.rb`
+ // when set to fall back to the game's own keyboard scene.
+@@ -786,6 +792,7 @@ void mkxp_applySessionConfig(const MKXPSessionConfig *config) {
+         mkxp_setUserDataDirectory(config->userDataDirectory);
+     mkxp_setActiveRubyVersion(config->rubyVersion);
+     mkxp_setSyntaxTransformMode(config->syntaxTransformMode);
++    mkxp_setFixedFramerate(config->fixedFramerate);
+     mkxp_applyPerGameSettings(config->verticalAlignment, config->postloadEnabled);
+     mkxp_setUseInGameKeyboard(config->useInGameKeyboard);
+ }
+@@ -815,6 +822,15 @@ MKXPSyntaxTransformMode mkxp_getSyntaxTransformMode(void) {
+     return (MKXPSyntaxTransformMode)s_syntaxTransformMode.load(std::memory_order_acquire);
+ }
+ 
++void mkxp_setFixedFramerate(int framesPerSecond) {
++    s_fixedFramerate.store(std::max(framesPerSecond, 0),
++                           std::memory_order_release);
++}
++
++int mkxp_getFixedFramerate(void) {
++    return s_fixedFramerate.load(std::memory_order_acquire);
++}
++
+ // Per-game active Ruby version. See header for rationale. "Active"
+ // disambiguates from `mkxp_getRubyVersion()` which returns a string
+ // for DebugOverlayView - the names look similar; treat with care.
+diff --git a/src/app_bridge.h b/src/app_bridge.h
+index 7c4d243..a23f77c 100644
+--- a/src/app_bridge.h
++++ b/src/app_bridge.h
+@@ -294,6 +294,7 @@ typedef struct {
+     const char *userDataDirectory;
+     MKXPRubyVersion rubyVersion;
+     MKXPSyntaxTransformMode syntaxTransformMode;
++    int fixedFramerate;
+     MKXPVerticalAlignment verticalAlignment;
+     bool postloadEnabled;
+     bool useInGameKeyboard;
+@@ -301,6 +302,11 @@ typedef struct {
+ 
+ void        mkxp_applySessionConfig(const MKXPSessionConfig *config);
+ 
++// Host-owned FPS override. Zero keeps the game's Config/Graphics value;
++// positive values pin the software limiter even when mkxp.json is malformed.
++void        mkxp_setFixedFramerate(int framesPerSecond);
++int         mkxp_getFixedFramerate(void);
++
+ // Adding a new per-boot setting:
+ //   1. Add a field to MKXPSessionConfig
+ //   2. Apply it inside mkxp_applySessionConfig() in app_bridge.cpp
+diff --git a/src/main.cpp b/src/main.cpp
+index 8c997dd..c6de405 100644
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -567,6 +567,12 @@ void EngineHost::runSession(int argc, char *argv[]) {
+   Config conf;
+   conf.read(argc, argv);
+ 
++  const int hostFixedFramerate = mkxp_getFixedFramerate();
++  if (hostFixedFramerate > 0) {
++    conf.fixedFramerate = hostFixedFramerate;
++    conf.syncToRefreshrate = false;
++  }
++
+   if (conf.windowTitle.empty())
+     conf.windowTitle = conf.game.title;
+ 
+@@ -646,7 +652,11 @@ void EngineHost::runSession(int argc, char *argv[]) {
+ 
+ void EngineHost::shutdown() {
+   if (persistGLCtx_) {
+-    SDL_GL_DeleteContext(persistGLCtx_);
++    /* persistGLCtx_ is the EGLContext sentinel returned by
++     * createPersistentGL(), not an SDL-owned GL context. Passing it to
++     * SDL_GL_DeleteContext calls UIKit_GL_DeleteContext with an invalid
++     * object and aborts after an otherwise clean RGSS shutdown. */
++    teardownANGLE();
+     persistGLCtx_ = nullptr;
+   }
+   alcMakeContextCurrent(NULL);

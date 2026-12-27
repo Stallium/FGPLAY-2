@@ -1,0 +1,26 @@
+.DS_Store
+.build
+IOSResources/Assets.bundle/
+build/
+tmp/
+DerivedData/
+BuildArtifacts/
+*.apk
+/LOGO APP/
+/BuildArtifacts/UraniumOnlineSnapshots/
+
+# Local evidence, device backups, build receipts and generated caches.
+/output/
+__pycache__/
+*.py[cod]
+xcuserdata/
+*.xcuserstate
+
+# Local signing inputs and credentials never belong in source control.
+.env
+.env.*
+!.env.example
+*.mobileprovision
+*.p12
+*.pfx
+*.key

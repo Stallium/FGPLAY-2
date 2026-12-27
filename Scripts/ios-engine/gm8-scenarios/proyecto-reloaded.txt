@@ -1,0 +1,157 @@
+# Proyecto Reloaded The Last Beta 1.9.2.2: a scripted start of a new game, up to the first
+# wild battle. Covers blocking dialogs (io_handle/keyboard_wait loops), the name keyboard, room
+# changes, the first story scenes, walking with collisions, game_save/game_load, choosing the
+# starter, the phone from Mom, a random encounter in tall grass, a real-time battle won with
+# Thundershock (effects and particles included) and the game's own save on Route 1.
+# Run with: gm8-headless --exe <game>.exe --script <this file> (headless clock, seed 1).
+until InicioROOM 900
+assert room_get_name(room) == "InicioROOM"
+wait 60
+# "Nueva partida" → "¿Deseas empezar una nueva Partida?" → Sí
+tap z 30
+tap z 30
+until SelectRoom 600
+wait 60
+# Character, name keyboard (Enter accepts "Mark"), rival and its name.
+tap enter 60
+tap enter 60
+tap right 30
+tap enter 60
+wait 60
+tap enter 60
+tap enter 60
+tap enter 60
+tap enter 90
+# Preferences, word, difficulty and personal phrase.
+tap z 60
+tap z 60
+tap z 60
+tap z 60
+tap enter 60
+tap enter 30
+until CharlaRoom 600
+assert string_length(global.protaname) > 0
+# The story scenes: Oak's lab, then a flashback, then the player's bedroom.
+mash z Home_2 9000
+# Any dialog the last presses opened is declined with X (cancel), then walk.
+tap x 30
+tap x 30
+tap x 30
+wait 60
+eval global.fgplay_x0 = obj_Prota.x
+press right 15
+wait 20
+assert obj_Prota.x > global.fgplay_x0
+# Save, move away and load back: position and globals return.
+eval global.fgplay_mark = "saved"; global.fgplay_y0 = obj_Prota.y; game_save("fgplay-scenario.sav")
+press down 20
+wait 25
+eval global.fgplay_mark = "moved"
+assert obj_Prota.y != global.fgplay_y0
+eval game_load("fgplay-scenario.sav")
+wait 2
+assert global.fgplay_mark == "saved" && obj_Prota.y == global.fgplay_y0 && room_get_name(room) == "Home_2"
+eval file_delete("fgplay-scenario.sav")
+# Bedroom → stairs (entered from the landing on their right) → living room → town.
+hold right 40 obj_Prota.x >= 180
+hold up 40 obj_Prota.y <= 118
+hold right 40 obj_Prota.x >= 232
+hold up 40 obj_Prota.y <= 87
+hold left 40 room != Home_2
+until Home_1 60
+wait 30
+hold down 60 obj_Prota.y >= 170
+hold left 60 obj_Prota.x <= 116
+hold down 60 room != Home_1
+until PuebloAlba 60
+wait 30
+# Down past the fences, west along the road and up into Oak's lab.
+hold down 60 obj_Prota.y >= 236
+hold left 150 obj_Prota.x <= 128
+hold up 90 room != PuebloAlba
+until Lab_Oak 60
+wait 30
+# Oak's speech: stand below him, face up and press Z; the rival then leaves the lab.
+hold up 60 obj_Prota.y <= 160
+hold left 60 obj_Prota.x <= 168
+press up 20
+wait 5
+tap z 10
+talk 2000 !instance_exists(obj_Lab_Rival)
+waitfor 300 obj_black.image_alpha < 0.1
+assert variables.fy_002 == 0 && instance_number(obj_ini) == 3
+# Choose Pikachu (left ball): stand below it facing up and press Z, then answer the dialogs.
+hold down 20 obj_Prota.y >= 140
+hold right 40 obj_Prota.x >= 199
+press up 10
+wait 5
+tap z 10
+talk 900 global.pkmn1[0] == 25
+# No nickname (X), then the Pokédex entry opens: X closes it and the lab comes back.
+tap x 20
+talk 3000 room == Pokedex2Menu
+wait 30
+tap x 20
+until Lab_Oak 120
+settle 600
+assert variables.fy_002 == 1 && global.pkmn1[0] == 25 && global.nivel1[0] == 5 && instance_number(obj_ini) == 2
+# Out of the lab: a scene with a Pokémon in town plays on the way down.
+hold down 20 obj_Prota.y >= 160
+hold left 40 obj_Prota.x <= 168
+hold down 120 room != Lab_Oak
+until PuebloAlba 60
+hold down 60 obj_Prota.y >= 236 || global.wait != 0
+settle 4000 global.wait == 0
+# Mom gives the phone; without it a neighbour blocks the way east.
+hold down 60 obj_Prota.y >= 236
+hold right 240 obj_Prota.x >= 417
+hold up 60 room != PuebloAlba
+until Home_1 60
+wait 20
+hold up 60 obj_Prota.y <= 116
+press right 6
+wait 3
+tap z 10
+talk 2000 variables.movil == true
+settle 600
+assert variables.movil == true
+hold down 60 obj_Prota.y >= 170
+hold left 60 obj_Prota.x <= 116
+hold down 60 room != Home_1
+until PuebloAlba 60
+wait 10
+# East along the road, north past the houses and into Route 1.
+hold down 60 obj_Prota.y >= 236
+hold right 240 obj_Prota.x >= 488
+walk 600 obj_Prota 636 124
+hold right 60 room != PuebloAlba
+until Ruta_1 60
+assert global.hierba == true
+# Back and forth through the tall grass until a wild Pokémon jumps out.
+walk 300 obj_Prota 120 124
+pace 3000 left right 20 instance_exists(obj_BallGigante)
+until BattleROOM 300
+assert global.pkmn2[0] > 0 && global.PS_2[0] > 0
+# The battle: Pikachu (arrow keys) lines up with the wild Pokémon and uses Thundershock (V).
+wait 45
+assert instance_exists(Pokemon1) && instance_exists(Pokemon2) && global.PS_1[0] > 0
+# Attack names: NameAtack() reads the bare `argument` variable (argument[0] in GM8).
+assert NameAtack(6) == "Impactrueno" && NameAtack(61) != ""
+# Scripts without `return` give back their last assignment: sprite_index = Renew_Battle_Sprite(-1).
+eval with (Pokemon1) global.fgplay_spr = Renew_Battle_Sprite(-1);
+assert global.fgplay_spr == Pokemon1.sprite_index && global.fgplay_spr != spr_pared
+eval global.fgplay_exp = global.exp1[0]
+chase 1800 Pokemon1 Pokemon2 v global.PS_2[0] <= 0 || room != BattleROOM
+assert global.PS_2[0] <= 0 && global.PS_1[0] > 0
+shot gm8-battle-won
+# Experience, then back on the route where the encounter started.
+talk 1500 room == Ruta_1
+settle 900 global.wait == 0
+assert room_get_name(room) == "Ruta_1" && global.exp1[0] > global.fgplay_exp && global.battle == 0
+# The game's own save (GuardarPartida, slot 1 in data/partidas), which the in-game loader reads
+# back. It ends in a modal message that blocks the step until Z closes it.
+eval GuardarPartida()
+wait 30
+settle 600
+assert room_get_name(room) == "Ruta_1" && file_exists("data\partidas\reloaded1.savc") && file_exists("data\partidas\reloaded1.nfo")
+quit

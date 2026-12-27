@@ -1,0 +1,9 @@
+# MRI19 native worker regression
+
+Tests only; no game, application, UI or physical device. Each process has two independent MRI VMs (A/B), synthetic Ruby and its own files. The candidate must pass return, raised exception, kill, cancelled blocking pipe I/O, 96 rapidly created workers, seven workers still live when cleanup starts, fresh globals/constants in B, 80 existing private STDIO checks, exact native resource gates and actual dlclose/NOLOAD/dyld disappearance.
+
+The host creates a pthread key before the baseline. A Ruby C method installs it in one final native Ruby worker; its destructor remains in the executable and blocks on a host condition. Ruby `Thread#value` finishes logically; the host waits for actual destructor entry. A separate native controller releases it 250 ms after the call to the **real** `ruby_cleanup` begins. No other Ruby thread is created after arming this destructor (creation itself reaps done workers in v24).
+
+Positive: `ruby_cleanup` returns only after release. Negative v22: expected to return while the destructor is blocked. The wrapper records this first, then waits for completion, joins its controller and enforces native thread equality BEFORE returning to the existing zone-disposal helper. Any failure exits the disposable process without dlclose. The marker denotes callback completion; the OS thread-count gate additionally waits up to one second for the native epilogue. This does not instrument the exact VM-free call: the pre-VM-destruction ordering is separately pinned by source.
+
+The shared helper restores signal dispositions/altstack/mask. These tests do **not** accept signal isolation. Neither process ENV nor STDIO is restored. Timings deliberately impose a barrier; they are not performance measurements. Host callbacks never call Ruby APIs from the controller/destructor.

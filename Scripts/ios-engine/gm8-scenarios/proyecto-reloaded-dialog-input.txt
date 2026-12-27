@@ -1,0 +1,54 @@
+# Proyecto Reloaded: the Sí/No dialog (switchDialog) and the name keyboard (switchKeyboardDialog)
+# repeat keyboard_lastkey whenever any key reads as held, and call io_handle() only while none is.
+# A tap whose release waits for the next poll, or a key let go during the loop, must not leave the
+# loop repeating the last key with every later input unread ("the highlight runs and nothing can
+# be chosen"). Run with: gm8-headless --exe <game>.exe --script <this file> (on a copy of the game).
+until InicioROOM 900
+wait 60
+tap z 30
+wait 20
+assert global.drawModalSystem != -1 && global.drawModalSel == 1
+# Enter tapped while the joystick goes right: Enter's release waits a poll and right is the last key.
+down enter
+down right
+up enter
+wait 5
+up right
+wait 20
+eval global.fgplay_sel = global.drawModalSel
+wait 20
+assert !keyboard_check(vk_anykey) && global.drawModalSel == global.fgplay_sel && global.drawModalSystem != -1
+# The joystick held on a diagonal, then let go.
+down down
+down left
+wait 10
+up down
+up left
+wait 20
+eval global.fgplay_sel = global.drawModalSel
+wait 20
+assert !keyboard_check(vk_anykey) && global.drawModalSel == global.fgplay_sel
+# The dialog still answers: X closes it on the title screen.
+tap x 30
+assert global.drawModalSystem == -1 && room_get_name(room) == "InicioROOM"
+# New game, then the name keyboard (any held key counts there).
+tap z 30
+tap z 30
+until SelectRoom 600
+wait 60
+tap enter 60
+wait 20
+assert global.drawModalSystem == 7754
+down v
+down right
+up v
+wait 5
+up right
+wait 20
+eval global.fgplay_sel = global.drawModalSel
+wait 20
+assert !keyboard_check(vk_anykey) && global.drawModalSel == global.fgplay_sel && global.drawModalSystem == 7754
+# The keyboard still answers: Enter accepts the name.
+tap enter 60
+assert global.drawModalSystem != 7754
+quit
