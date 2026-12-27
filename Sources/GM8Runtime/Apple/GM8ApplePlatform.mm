@@ -15,6 +15,12 @@
 
 #include <algorithm>
 #include <atomic>
+#include <copyfile.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <utility>
+#include <vector>
 
 // ------------------------------------------------------------------ audio
 
@@ -30,6 +36,96 @@
 
 @implementation GM8SoundSlot
 @end
+
+// One loop of a SoundFont to move: where its two numbers are in the file, and their new values.
+struct GM8LoopEdit {
+    size_t offset;
+    uint32_t loop[2];
+};
+
+// Apple's synthesizer reads the sample before its own copy of a loop when the loop ends on
+// the very last sample of the recording, and crashes if nothing is mapped there. Most of the
+// grand piano of GeneralUser GS is like that. Such a loop is moved one sample back: same
+// length, same sound.
+static std::vector<GM8LoopEdit> GM8UnsafeLoops(NSData *font) {
+    std::vector<GM8LoopEdit> edits;
+    const uint8_t *bytes = (const uint8_t *)font.bytes;
+    const size_t size = font.length;
+    auto number = [&](size_t at) { return OSReadLittleInt32(bytes, at); };
+    if (size < 12 || memcmp(bytes, "RIFF", 4) != 0 || memcmp(bytes + 8, "sfbk", 4) != 0) return edits;
+    for (size_t at = 12; at + 8 <= size;) {
+        const size_t length = number(at + 4);
+        if (length > size - at - 8) return edits;
+        if (memcmp(bytes + at, "LIST", 4) == 0 && length >= 4) {
+            // Only the list with the instruments ("pdta") is worth going into.
+            at += memcmp(bytes + at + 8, "pdta", 4) == 0 ? 12 : 8 + length + (length & 1);
+            continue;
+        }
+        if (memcmp(bytes + at, "shdr", 4) == 0) {
+            const size_t record = 46;  // the last one only marks the end
+            for (size_t i = 0; (i + 2) * record <= length; ++i) {
+                const size_t header = at + 8 + i * record;
+                const uint32_t start = number(header + 20), end = number(header + 24);
+                const uint32_t loopStart = number(header + 28), loopEnd = number(header + 32);
+                if (end < start + 2 || loopStart < start || loopEnd <= loopStart + 1 || loopEnd < end) continue;
+                const uint32_t back = loopEnd - (end - 1);
+                // A loop that already begins with the recording is shortened instead.
+                const uint32_t newStart = loopStart - start >= back ? loopStart - back : loopStart;
+                if (end - 1 > newStart) edits.push_back({header + 28, {newStart, end - 1}});
+            }
+        }
+        at += 8 + length + (length & 1);
+    }
+    return edits;
+}
+
+// The SoundFont the synthesizer can play without crashing: the original when all its loops
+// are safe, or a copy of it in `folder` with those loops moved. The copy shares its storage
+// with the original where the disk allows it. nil when it could not be written.
+static NSURL *GM8SafeSoundFont(NSURL *original, NSURL *folder) {
+    NSData *font = [NSData dataWithContentsOfURL:original options:NSDataReadingMappedIfSafe error:nil];
+    if (!font) return nil;
+    const std::vector<GM8LoopEdit> edits = GM8UnsafeLoops(font);
+    if (edits.empty()) return original;
+    NSString *name = [NSString stringWithFormat:@"%@-%lu.sf2", original.lastPathComponent.stringByDeletingPathExtension,
+                                                (unsigned long)font.length];
+    NSURL *copy = [folder URLByAppendingPathComponent:name];
+    auto ready = [&](NSURL *url) {
+        NSData *data = [NSData dataWithContentsOfURL:url options:NSDataReadingMappedIfSafe error:nil];
+        if (data.length != font.length) return false;
+        for (const GM8LoopEdit &edit : edits) {
+            for (int i = 0; i < 2; ++i) {
+                if (OSReadLittleInt32(data.bytes, edit.offset + 4 * i) != edit.loop[i]) return false;
+            }
+        }
+        return true;
+    };
+    if (ready(copy)) return copy;
+    [NSFileManager.defaultManager createDirectoryAtURL:folder withIntermediateDirectories:YES attributes:nil error:nil];
+    NSURL *draft = [folder URLByAppendingPathComponent:[NSUUID.UUID.UUIDString stringByAppendingString:@".tmp"]];
+    const char *path = draft.fileSystemRepresentation;
+    bool written = copyfile(original.fileSystemRepresentation, path, nullptr, COPYFILE_DATA | COPYFILE_CLONE_FORCE) == 0 ||
+                   copyfile(original.fileSystemRepresentation, path, nullptr, COPYFILE_DATA) == 0;
+    chmod(path, 0644);
+    const int file = written ? open(path, O_WRONLY) : -1;
+    written = file >= 0;
+    for (const GM8LoopEdit &edit : edits) {
+        uint8_t loop[8];
+        for (int i = 0; i < 2; ++i) OSWriteLittleInt32(loop, 4 * i, edit.loop[i]);
+        written = written && pwrite(file, loop, sizeof(loop), (off_t)edit.offset) == (ssize_t)sizeof(loop);
+    }
+    if (file >= 0) written = close(file) == 0 && written;
+    written = written && ready(draft) && rename(path, copy.fileSystemRepresentation) == 0;
+    if (!written) unlink(path);
+    return written ? copy : nil;
+}
+
+static NSURL *GM8SoundFontFolder() {
+    NSURL *caches = [NSFileManager.defaultManager URLsForDirectory:NSCachesDirectory inDomains:NSUserDomainMask].firstObject;
+    return [[caches ?: NSFileManager.defaultManager.temporaryDirectory
+        URLByAppendingPathComponent:NSBundle.mainBundle.bundleIdentifier ?: @"FGplay"]
+        URLByAppendingPathComponent:@"SoundFont"];
+}
 
 // Background music for MIDI files: Apple's General MIDI synthesizer (AUMIDISynth) loaded
 // with FGplay's SoundFont and driven by AVAudioSequencer. Unlike AVMIDIPlayer it has a real
@@ -66,7 +162,6 @@
     BOOL _probe;
     double _probeSum;
     long _probeCount;
-    int _burst;
     dispatch_source_t _fadeTimer;
     id _configObserver;
 }
@@ -147,18 +242,20 @@
     // Without a SoundFont the synthesizer keeps the system's General MIDI bank (macOS).
     OSStatus status = noErr;
     if (_soundFont) {
-        CFURLRef bank = (__bridge CFURLRef)_soundFont;
-        status = AudioUnitSetProperty(synth.audioUnit, kMusicDeviceProperty_SoundBankURL, kAudioUnitScope_Global, 0,
-                                      &bank, sizeof(bank));
+        NSURL *safe = GM8SafeSoundFont(_soundFont, GM8SoundFontFolder());
+        CFURLRef bank = (__bridge CFURLRef)safe;
+        status = safe ? AudioUnitSetProperty(synth.audioUnit, kMusicDeviceProperty_SoundBankURL, kAudioUnitScope_Global, 0,
+                                             &bank, sizeof(bank))
+                      : kAudioUnitErr_InvalidFile;
     }
-    if (status != noErr || ![engine startAndReturnError:&error]) {
+    if (status != noErr) {
         _failed = YES;
         return NO;
     }
     // Load every General MIDI instrument and the GS drum kits up front, so the first
-    // notes of a song never wait for an instrument to load.
-    _engine = engine;
-    _synth = synth;
+    // notes of a song never wait for an instrument to load. The engine is ready but does
+    // not render yet: the synthesizer must not be in preload mode while it does.
+    [engine prepare];
     // Preload mode loads instruments synchronously on this thread; program changes must go
     // straight to the unit here, never through the render-time MIDI queue.
     UInt32 on = 1, off = 0;
@@ -168,7 +265,12 @@
     MusicDeviceMIDIEvent(synth.audioUnit, 0xB9, 0, kAUSampler_DefaultPercussionBankMSB, 0);
     for (UInt32 kit : {0u, 8u, 16u, 24u, 25u, 32u, 40u, 48u, 56u, 127u}) MusicDeviceMIDIEvent(synth.audioUnit, 0xC9, kit, 0, 0);
     AudioUnitSetProperty(synth.audioUnit, kAUMIDISynthProperty_EnablePreload, kAudioUnitScope_Global, 0, &off, sizeof(off));
-    [self resetChannelsLocked];
+    if (![engine startAndReturnError:&error]) {
+        _failed = YES;
+        return NO;
+    }
+    _engine = engine;
+    _synth = synth;
     __weak GM8MIDIEngine *weakSelf = self;
     _configObserver = [[NSNotificationCenter defaultCenter]
         addObserverForName:AVAudioEngineConfigurationChangeNotification
@@ -178,40 +280,40 @@
     return YES;
 }
 
-// The synthesizer queues MIDI messages until its next render cycle and aborts when that
-// queue overflows, so long bursts are sent in small groups.
-- (void)send:(void (^)(void))message {
-    message();
-    if (++_burst >= 24) [self drainLocked];
-}
-
-- (void)drainLocked {
-    if (_burst == 0) return;
-    _burst = 0;
-    if (_engine.isRunning) [NSThread sleepForTimeInterval:0.006];
+// The messages sent from this thread reach the synthesizer when it renders. This waits until
+// it has: a sequencer puts the synthesizer in preload mode for a moment before it starts, and
+// a program change that arrives just then aborts the app.
+- (void)waitForRenderLocked {
+    if (!_engine.isRunning) return;
+    AVAudioFramePosition last = _synth.lastRenderTime.sampleTime;
+    const CFTimeInterval limit = CACurrentMediaTime() + 1;
+    for (int renders = 0; renders < 2 && CACurrentMediaTime() < limit;) {
+        [NSThread sleepForTimeInterval:0.002];
+        const AVAudioFramePosition now = _synth.lastRenderTime.sampleTime;
+        if (now == last) continue;
+        last = now;
+        ++renders;
+    }
 }
 
 - (void)silenceLocked {
-    AVAudioUnitMIDIInstrument *synth = _synth;
     for (uint8_t channel = 0; channel < 16; ++channel) {
-        [self send:^{ [synth sendController:120 withValue:0 onChannel:channel]; }];  // all sound off
-        [self send:^{ [synth sendController:123 withValue:0 onChannel:channel]; }];  // all notes off
+        [_synth sendController:120 withValue:0 onChannel:channel];  // all sound off
+        [_synth sendController:123 withValue:0 onChannel:channel];  // all notes off
     }
-    [self drainLocked];
 }
 
 // Every song starts from General MIDI defaults. Bank select must go back to 0 explicitly:
 // many MIDI files never send it, and the preload above leaves it on the loader banks.
 - (void)resetChannelsLocked {
     [self silenceLocked];
-    AVAudioUnitMIDIInstrument *synth = _synth;
     for (uint8_t channel = 0; channel < 16; ++channel) {
-        [self send:^{ [synth sendController:121 withValue:0 onChannel:channel]; }];  // reset controllers
-        [self send:^{ [synth sendController:0 withValue:0 onChannel:channel]; }];    // bank select MSB
-        [self send:^{ [synth sendController:32 withValue:0 onChannel:channel]; }];   // bank select LSB
-        [self send:^{ [synth sendProgramChange:0 onChannel:channel]; }];
+        [_synth sendController:121 withValue:0 onChannel:channel];  // reset controllers
+        [_synth sendController:0 withValue:0 onChannel:channel];    // bank select MSB
+        [_synth sendController:32 withValue:0 onChannel:channel];   // bank select LSB
+        [_synth sendProgramChange:0 onChannel:channel];
     }
-    [self drainLocked];
+    [self waitForRenderLocked];
 }
 
 - (void)stopLocked {
@@ -332,11 +434,13 @@
                 _pausedPosition = _sequencer.currentPositionInBeats;
                 [_sequencer stop];
                 [self silenceLocked];
+                [self waitForRenderLocked];
             }
             [_engine pause];
         } else {
             [_engine startAndReturnError:nil];
             if (_sequencer) {
+                [self waitForRenderLocked];  // a song chosen during the pause left messages behind
                 _sequencer.currentPositionInBeats = _pausedPosition;
                 [_sequencer startAndReturnError:nil];
             }
@@ -351,6 +455,7 @@
         double position = _sequencer ? _sequencer.currentPositionInBeats : 0;
         if (!_engine.isRunning) [_engine startAndReturnError:nil];
         if (_sequencer && !_sequencer.isPlaying) {
+            [self waitForRenderLocked];
             _sequencer.currentPositionInBeats = position;
             [_sequencer startAndReturnError:nil];
         }
@@ -762,10 +867,36 @@ bool midiSelfTest(const std::string& soundFontPath, const std::string& midiPath,
             ok = ok && condition;
             report += std::string(condition ? "  ok   " : "  FAIL ") + what + "\n";
         };
+        if (soundFont) {
+            NSURL *folder = [NSFileManager.defaultManager.temporaryDirectory URLByAppendingPathComponent:NSUUID.UUID.UUIDString];
+            NSData *before = [NSData dataWithContentsOfURL:soundFont];
+            const size_t unsafe = GM8UnsafeLoops(before).size();
+            NSURL *safe = GM8SafeSoundFont(soundFont, folder);
+            NSData *after = safe ? [NSData dataWithContentsOfURL:safe] : nil;
+            size_t changed = 0;
+            for (size_t i = 0; after.length == before.length && i < before.length; ++i) {
+                changed += ((const uint8_t *)before.bytes)[i] != ((const uint8_t *)after.bytes)[i];
+            }
+            std::snprintf(line, sizeof line, "  loops up to the last sample: %zu, bytes changed: %zu\n", unsafe, changed);
+            report += line;
+            check(after.length == before.length && GM8UnsafeLoops(after).empty() && changed <= unsafe * 8,
+                  "every loop of the SoundFont is safe to play");
+            check([[NSData dataWithContentsOfURL:soundFont] isEqualToData:before], "the original SoundFont is untouched");
+            check([GM8SafeSoundFont(soundFont, folder) isEqual:safe], "the safe copy is used again");
+            [[NSData data] writeToURL:safe atomically:NO];
+            check(GM8UnsafeLoops([NSData dataWithContentsOfURL:GM8SafeSoundFont(soundFont, folder)]).empty() &&
+                  [NSData dataWithContentsOfURL:safe].length == before.length, "a damaged copy is made again");
+            [NSFileManager.defaultManager removeItemAtURL:folder error:nil];
+        }
         if (![engine playData:nil url:midi sound:7 loop:YES gain:1.0]) {
             report = "SKIP: the MIDI engine could not start (no audio output device?)\n";
             return true;
         }
+        for (int song = 0; song < 20; ++song) [engine playData:nil url:midi sound:song loop:YES gain:1.0];
+        [engine setPaused:YES];
+        [engine playData:nil url:midi sound:7 loop:YES gain:1.0];
+        [engine setPaused:NO];
+        check([engine isPlayingSound:7], "songs one after another, and one chosen during a pause");
         double full = [engine measureSeconds:1.5];
         [engine setGain:0.5 sound:7];
         double half = [engine measureSeconds:1.5];
