@@ -1,0 +1,10 @@
+@font-face{font-family:Cartel;src:url(cartel-negrita.ttf);font-display:swap}
+:root{--tinta:#2b1d3a;--crema:#fff6df;--coral:#c9452b;--verde:#1f746f;--suelo:#6b4238}
+*{box-sizing:border-box}body{margin:0;background:var(--suelo);color:var(--tinta);font:17px/1.6 -apple-system,system-ui,sans-serif}
+header{background:#3fa7b0 url(valle.png) center bottom/auto 100% repeat-x;height:clamp(180px,34vw,300px);image-rendering:pixelated;display:flex;align-items:flex-start;justify-content:center}
+h1{font:clamp(36px,8vw,60px)/1 Cartel,monospace;color:var(--crema);margin:26px 0 0;text-shadow:3px 0 var(--tinta),-3px 0 var(--tinta),0 3px var(--tinta),0 -3px var(--tinta),3px 3px var(--tinta),-3px 3px var(--tinta),0 6px var(--tinta)}
+main{max-width:46rem;margin:-28px auto 48px;background:var(--crema);border:4px solid var(--tinta);outline:3px solid var(--verde);outline-offset:-11px;padding:34px clamp(22px,6vw,48px) 40px;position:relative}
+@media(max-width:50rem){main{margin-inline:12px}}
+h2{font:24px/1.25 Cartel,monospace;color:var(--verde);margin:34px 0 8px}.lema{font:22px/1.35 Cartel,monospace;color:var(--coral);margin:0 0 6px}
+p,ul,ol{margin:0 0 14px}li{margin:4px 0}a{color:var(--coral);text-underline-offset:3px}a:focus-visible{outline:3px solid var(--coral);outline-offset:2px}
+nav{border-top:3px solid var(--tinta);margin-top:36px;padding-top:16px;display:flex;flex-wrap:wrap;gap:8px 22px}
