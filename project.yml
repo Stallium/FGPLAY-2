@@ -247,9 +247,20 @@ targets:
       - sdk: GameController.framework
     settings:
       base:
+        # Where this build goes: "direct" is the notarized download and "store" the Mac
+        # App Store, which shares its record, and so its identifier, with the iPhone app.
+        # Everything that differs between the two hangs from this switch. The store asks
+        # for the App Sandbox with the least that works: network (games that ask for it and
+        # iCloud), the files the person chooses, now and next time, and Pictures, where the
+        # screenshots go.
+        FGPLAY_MAC_CHANNEL: direct
+        FGPLAY_MAC_BUNDLE_ID_direct: com.alvarito.fgplay2.AppleLauncher
+        FGPLAY_MAC_BUNDLE_ID_store: com.alvarito.fgplay2.ios
+        FGPLAY_MAC_ENTITLEMENTS_direct: MacResources/RPGMakerRunner.entitlements
+        FGPLAY_MAC_ENTITLEMENTS_store: MacResources/AppStore.entitlements
         # The tests run inside the app: with another identifier they never write to the
         # preferences of the installed one (Scripts/run_hermetic_tests.sh).
-        FGPLAY_MAC_BUNDLE_ID: com.alvarito.fgplay2.AppleLauncher
+        FGPLAY_MAC_BUNDLE_ID: "$(FGPLAY_MAC_BUNDLE_ID_$(FGPLAY_MAC_CHANNEL))"
         PRODUCT_BUNDLE_IDENTIFIER: "$(FGPLAY_MAC_BUNDLE_ID)"
         PRODUCT_NAME: FGplay 2
         PRODUCT_MODULE_NAME: FGplay
@@ -262,7 +273,7 @@ targets:
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.games
         INFOPLIST_KEY_NSDocumentsFolderUsageDescription: FGplay necesita acceder a tus carpetas de juegos.
         CODE_SIGN_STYLE: Automatic
-        CODE_SIGN_ENTITLEMENTS: MacResources/RPGMakerRunner.entitlements
+        CODE_SIGN_ENTITLEMENTS: "$(FGPLAY_MAC_ENTITLEMENTS_$(FGPLAY_MAC_CHANNEL))"
         DEVELOPMENT_TEAM: LW2LT28Z7R
         LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/../Frameworks"
         ARCHS: arm64
@@ -286,6 +297,7 @@ targets:
             else
               dev_signing_identity="${EXPANDED_CODE_SIGN_IDENTITY:--}"
               "$SRCROOT/Scripts/package_mkxp_helpers.sh" \
+                --channel "$FGPLAY_MAC_CHANNEL" \
                 --signing-mode dev \
                 --signing-identity "$dev_signing_identity" \
                 "$TARGET_BUILD_DIR/$WRAPPER_NAME"

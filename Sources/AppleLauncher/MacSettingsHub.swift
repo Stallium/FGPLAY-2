@@ -6,13 +6,13 @@ import SwiftUI
 // its own way back.
 
 enum MacSettingsPage: String, Hashable {
-    case home, appearance, scenery, resources, privacy, legal, license, notices, libraries
+    case home, appearance, scenery, resources, earlierLibrary, privacy, legal, license, notices, libraries
 
     /// Where the back button goes; nil in the living room.
     var parent: MacSettingsPage? {
         switch self {
         case .home: nil
-        case .appearance, .scenery, .resources, .privacy, .legal: .home
+        case .appearance, .scenery, .resources, .earlierLibrary, .privacy, .legal: .home
         case .license, .notices, .libraries: .legal
         }
     }
@@ -30,6 +30,7 @@ struct MacSettingsScreen: View {
         case .appearance: AppAppearanceSettingsView(store: appearance, onScenery: { isInsideAppearance = true; page = .scenery }, onBack: goBack)
         case .scenery: MacSceneryPage(store: appearance, onBack: goBack)
         case .resources: MacRTPSettingsView(onBack: goBack)
+        case .earlierLibrary: MacEarlierLibraryPage(onBack: goBack)
         case .privacy: MacPrivacyPage(onBack: goBack)
         case .legal: MacLegalPage(onOpen: { page = $0 }, onBack: goBack)
         case .license: MacBundledTextPage(title: "Licencia GPL v3", fileName: FGLegalNotice.licenseFileName, onBack: goBack)
@@ -121,6 +122,13 @@ struct MacSettingsHub: View {
                 isOn: $automaticCloudUpload
             )
             .disabled(!CloudKitSaveSyncAvailability.hasRequiredEntitlements)
+            if MacEarlierLibrary.isOffered {
+                FGLinkRow(
+                    title: MacEarlierLibrary.title, systemImage: "tray.and.arrow.down.fill",
+                    subtitle: "Copia aquí los juegos y las partidas del FGplay descargado de la web."
+                ) { onOpen(.earlierLibrary) }
+                    .accessibilityIdentifier("settings.earlierLibrary")
+            }
         }
     }
 

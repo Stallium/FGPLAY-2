@@ -190,22 +190,28 @@ struct MacGameWindowPlacement: Equatable {
     var overlayFrame: NSRect
     var isFullScreen: Bool
 
-    static func current(for processIdentifier: pid_t) -> MacGameWindowPlacement? {
-        guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]]
-        else { return nil }
-        let candidates = windows.compactMap { window -> CGRect? in
+    /// The largest window of the game, one with a title if there is any. macOS
+    /// only tells the titles of other processes to an app allowed to record the
+    /// screen, so without that permission none has one.
+    static func gameWindow(of processIdentifier: pid_t, in windows: [[String: Any]]) -> CGRect? {
+        let candidates = windows.compactMap { window -> (isTitled: Bool, bounds: CGRect)? in
             guard (window[kCGWindowOwnerPID as String] as? Int).map(pid_t.init) == processIdentifier,
                   (window[kCGWindowLayer as String] as? Int) == 0,
-                  let name = window[kCGWindowName as String] as? String, !name.isEmpty,
                   let bounds = window[kCGWindowBounds as String] as? NSDictionary,
                   let rect = CGRect(dictionaryRepresentation: bounds),
                   rect.width > 100, rect.height > 100
             else { return nil }
-            return rect
+            return ((window[kCGWindowName as String] as? String)?.isEmpty == false, rect)
         }
-        guard let bounds = candidates.max(by: { $0.width * $0.height < $1.width * $1.height }),
-              let primary = NSScreen.screens.first
+        let titled = candidates.filter(\.isTitled)
+        return (titled.isEmpty ? candidates : titled).map(\.bounds)
+            .max { $0.width * $0.height < $1.width * $1.height }
+    }
+
+    static func current(for processIdentifier: pid_t) -> MacGameWindowPlacement? {
+        guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]]
         else { return nil }
+        guard let bounds = gameWindow(of: processIdentifier, in: windows), let primary = NSScreen.screens.first else { return nil }
         // Window server rectangles start at the top left of the main screen.
         var frame = NSRect(
             x: bounds.minX,

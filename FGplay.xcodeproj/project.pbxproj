@@ -15,6 +15,7 @@
 		01721C2F6A37FF9C1193C3E9 /* RARArchiveDirectory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F02A8D81EC3DCD4EF501CDA /* RARArchiveDirectory.swift */; };
 		018199C5FA32CF69D2BE4000 /* FGValleyCartridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78DB40B981D7FB23A3F62DE1 /* FGValleyCartridge.swift */; };
 		01D2B76163B42E3BB07CAD35 /* IOSGameSurface.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D2E07ACBDCAF70729082ECC /* IOSGameSurface.swift */; };
+		03291C6A1CC068FD2F699155 /* ProcessInspector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5465C59E3BB9191D81BCFA2D /* ProcessInspector.swift */; };
 		03A68CFF588899DE3D3CFDF5 /* FGPlaceSpaceship.swift in Sources */ = {isa = PBXBuildFile; fileRef = B110C0005D4BB54B10FDC2D3 /* FGPlaceSpaceship.swift */; };
 		03E3FBAA314F91B98E37AE7F /* GameRecord+Preview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 817C42E90F3BDF8F485FB574 /* GameRecord+Preview.swift */; };
 		048B9C85208F46474EFB7058 /* ArchiveFixtures.swift in Sources */ = {isa = PBXBuildFile; fileRef = B24AE9CFCE69BCE8E62A5B65 /* ArchiveFixtures.swift */; };
@@ -206,6 +207,7 @@
 		55ABAC69477F255EEDC22828 /* FGPlaceSeabed.swift in Sources */ = {isa = PBXBuildFile; fileRef = A013ABA2E7687E8298E380A5 /* FGPlaceSeabed.swift */; };
 		56371370297DABBFE59FDE9D /* FGPixelCanvas.swift in Sources */ = {isa = PBXBuildFile; fileRef = A661D93929860F54A1A0D910 /* FGPixelCanvas.swift */; };
 		5658C1523410640735FCD7BC /* FGPlaceHalloween.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D0ED90EF915A54A498C4492 /* FGPlaceHalloween.swift */; };
+		565FDB8C90F5851903A49BB6 /* MacEarlierLibraryPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0D5515F4CABCF52629BD3CF /* MacEarlierLibraryPage.swift */; };
 		568FD210EE96ADEEC45AF40E /* MacGameInternetPermission.swift in Sources */ = {isa = PBXBuildFile; fileRef = A216A257BBFF4AB3E44813C4 /* MacGameInternetPermission.swift */; };
 		56E68D0A585D17153F885765 /* FGSampleGame.swift in Sources */ = {isa = PBXBuildFile; fileRef = 819941BD491A13A54201D0F2 /* FGSampleGame.swift */; };
 		572CFFCC6E0212E1011D192E /* MacAppearanceEnvironment.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7E694EAC929C252303F5A2D /* MacAppearanceEnvironment.swift */; };
@@ -285,6 +287,7 @@
 		7994AA4A9C690CF5E093D724 /* RGSSEventInputScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7EF351CC0689B71A5F80378 /* RGSSEventInputScanner.swift */; };
 		79FD1DB9D33F298CE294454B /* FGLibraryScenes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F369C9426E2869A85E6D770 /* FGLibraryScenes.swift */; };
 		7B921E7D69C66805E78196D1 /* eventthread.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F4CD518C7CE44A6DC6142A0D /* eventthread.cpp */; };
+		7C520B0489E9C16FB0D36A06 /* EarlierLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 323FB6CD948F6D5C1BAAD501 /* EarlierLibrary.swift */; };
 		7C837F335F3F6A423125ABF4 /* IOSRuntimeKit.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 41981E6CE471DA5ECB2EDEE2 /* IOSRuntimeKit.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		7CA387377487608C3926DA96 /* FGplayCartel-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = AAD419BC634AA37B7A2AFCCE /* FGplayCartel-Regular.ttf */; };
 		7CF1BA4F8727EF5D33CE0C20 /* RGSSRuntimeKit.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = F15F920AEC4B17EE46EBE819 /* RGSSRuntimeKit.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
@@ -464,6 +467,7 @@
 		B966A90F913E84296ACB84DC /* FGPlaceHalloween.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D0ED90EF915A54A498C4492 /* FGPlaceHalloween.swift */; };
 		B976181B78E2BA30AA2FC033 /* FGPlaceSpaceship.swift in Sources */ = {isa = PBXBuildFile; fileRef = B110C0005D4BB54B10FDC2D3 /* FGPlaceSpaceship.swift */; };
 		B9C439C6FBDF319FD90B219D /* PlayerCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = DCDD4349790C20E6FE9A4800 /* PlayerCore.framework */; };
+		BA46BE3736044199A301C225 /* MacAppStoreBuildTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC05957EB546B78143B7B8CA /* MacAppStoreBuildTests.swift */; };
 		BA533DCBDDE16A4DA6BFB653 /* SaveSyncFoundationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6BDD2AFD2236C8AC02744BE /* SaveSyncFoundationTests.swift */; };
 		BAEF6EC2521795768E693EFF /* FGGameMakerTitle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 779361AEB51C59CEA661CFDF /* FGGameMakerTitle.swift */; };
 		BC0C8BC872228DE0AD3CA3E2 /* PrivacyNoticeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A13EB0AE7C0EDB758326519D /* PrivacyNoticeTests.swift */; };
@@ -557,6 +561,7 @@
 		DC2A7EFEE0971F10986C98ED /* IOSArtworkGameplayRetentionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4931367F063B0AB514706386 /* IOSArtworkGameplayRetentionTests.swift */; };
 		DC846598A41ED6190D13E89E /* AppKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E7F275EA56E6213A36DE94FC /* AppKit.framework */; platformFilters = (macos, ); };
 		DD2C4A53FFDC7307747BC966 /* libnsgif.c in Sources */ = {isa = PBXBuildFile; fileRef = 011EFE11A8948F4693B5C44C /* libnsgif.c */; settings = {COMPILER_FLAGS = "-Wno-shorten-64-to-32"; }; };
+		DD739404AC50E046EB55E08F /* AppSandbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88095BD7307DE21C9A98D760 /* AppSandbox.swift */; };
 		DD78A1163DF30EECCA09042D /* DiagnosticsStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B619BB706CBCC3A5469485E8 /* DiagnosticsStoreTests.swift */; };
 		DE5F5018FEC7A0DDCD1AF153 /* NativeBridgeContractTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7CAFCC236945FE4048A991F8 /* NativeBridgeContractTests.swift */; };
 		DFF055AD7B25BC9653A3FFEB /* iniconfig.cpp in Sources */ = {isa = PBXBuildFile; fileRef = AEEAB8DCF8807A1FE8A7449E /* iniconfig.cpp */; };
@@ -581,6 +586,7 @@
 		E72AED0DA981BC4A4D819D72 /* TestRuntimeNoiseFilter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65CE106136AD6E4BAA58D401 /* TestRuntimeNoiseFilter.swift */; };
 		E738581ACCEBCB6DF163BA1F /* SaveKeepingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2CCF8D69CDF1567E0290B9AE /* SaveKeepingTests.swift */; };
 		E7495552008D6A46250BC458 /* NewPlacesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1DF9B62EBC06A6D06DBF0116 /* NewPlacesTests.swift */; };
+		E78490E7DDD8B7A24704E3F9 /* EarlierLibraryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A59E5EEC74EAF92BFBD54726 /* EarlierLibraryTests.swift */; };
 		E80196EB1CE1E4A4F19E2DE2 /* FGplayCartel-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = AAD419BC634AA37B7A2AFCCE /* FGplayCartel-Regular.ttf */; };
 		E8A2554E61573CA4336251E3 /* GameExperienceModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38B40D386AB78BBB24F1BC3E /* GameExperienceModels.swift */; };
 		E8EE0B6F2AAD65E865704951 /* SavedGameFilesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43F39C548C184C3255FCCFEE /* SavedGameFilesTests.swift */; };
@@ -942,6 +948,7 @@
 		31CF8E4149E8FCE317F0BE61 /* vorbissource.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = vorbissource.cpp; sourceTree = "<group>"; };
 		31F09146AB09FEF85269A090 /* FGPlaceArcade.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FGPlaceArcade.swift; sourceTree = "<group>"; };
 		3218C39B1FB4C229D38394E3 /* IOSHUDPlacementTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSHUDPlacementTests.swift; sourceTree = "<group>"; };
+		323FB6CD948F6D5C1BAAD501 /* EarlierLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EarlierLibrary.swift; sourceTree = "<group>"; };
 		331E8C91C5D28F049E0CA9D5 /* MacWASDMovementTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacWASDMovementTests.swift; sourceTree = "<group>"; };
 		336AB8252D26831A88BEF443 /* IOSMagnifierTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSMagnifierTests.swift; sourceTree = "<group>"; };
 		3495A3A896A865996F91AD07 /* IOSSettingsHub.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSSettingsHub.swift; sourceTree = "<group>"; };
@@ -1008,6 +1015,7 @@
 		5327DB2363C349F1202BC6CF /* GMFunctionsIO.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = GMFunctionsIO.cpp; sourceTree = "<group>"; };
 		541565A4E13358B100A781C3 /* alstream.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = alstream.cpp; sourceTree = "<group>"; };
 		544035DC4B6ACF894604B246 /* scene.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = scene.cpp; sourceTree = "<group>"; };
+		5465C59E3BB9191D81BCFA2D /* ProcessInspector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProcessInspector.swift; sourceTree = "<group>"; };
 		54677E940F5D5075757F1061 /* Ruby */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Ruby; path = IOSResources/Ruby; sourceTree = SOURCE_ROOT; };
 		54AF81721B3B59ABA79A1FC4 /* tilemapvx.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = tilemapvx.cpp; sourceTree = "<group>"; };
 		54B098A712EFFADABF21F39C /* archive_read_support_format_rar.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = archive_read_support_format_rar.c; sourceTree = "<group>"; };
@@ -1109,6 +1117,7 @@
 		8639674F682D01378D5E6079 /* IOSGameSurfaceMetricsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSGameSurfaceMetricsTests.swift; sourceTree = "<group>"; };
 		87403820240035D9FE8F2F7C /* IOSLibraryDesignUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSLibraryDesignUITests.swift; sourceTree = "<group>"; };
 		87857F6310526FAEFC3B083B /* IOSPerformanceSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSPerformanceSettingsView.swift; sourceTree = "<group>"; };
+		88095BD7307DE21C9A98D760 /* AppSandbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppSandbox.swift; sourceTree = "<group>"; };
 		88540680AD704B1CD0DC92DF /* AppAppearanceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppAppearanceView.swift; sourceTree = "<group>"; };
 		89320421961A7783F20FF8AC /* angle_native_layer.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = angle_native_layer.mm; sourceTree = "<group>"; };
 		89784F49CAB9B91935B7B804 /* MacValleyGamePage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacValleyGamePage.swift; sourceTree = "<group>"; };
@@ -1151,6 +1160,7 @@
 		A216A257BBFF4AB3E44813C4 /* MacGameInternetPermission.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacGameInternetPermission.swift; sourceTree = "<group>"; };
 		A39B2A6714D7A41A7E1A6C05 /* GM8MacControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GM8MacControls.swift; sourceTree = "<group>"; };
 		A3A206221002E9B1386E287A /* IOSFoundationTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = IOSFoundationTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		A59E5EEC74EAF92BFBD54726 /* EarlierLibraryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EarlierLibraryTests.swift; sourceTree = "<group>"; };
 		A6184B048B2E5CAEEE47637A /* FGValleyGamePage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FGValleyGamePage.swift; sourceTree = "<group>"; };
 		A661D93929860F54A1A0D910 /* FGPixelCanvas.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FGPixelCanvas.swift; sourceTree = "<group>"; };
 		A6A4F476BE940D973FF0A3E3 /* OutfitTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OutfitTests.swift; sourceTree = "<group>"; };
@@ -1247,6 +1257,7 @@
 		DAE54C1F36552C52B61B0A98 /* window.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = window.cpp; sourceTree = "<group>"; };
 		DB40D59D07CEC62E0D6451D2 /* IPhoneLibraryParityUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IPhoneLibraryParityUITests.swift; sourceTree = "<group>"; };
 		DB820985172DAA9B670D2889 /* archive_entry_xattr.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = archive_entry_xattr.c; sourceTree = "<group>"; };
+		DC05957EB546B78143B7B8CA /* MacAppStoreBuildTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacAppStoreBuildTests.swift; sourceTree = "<group>"; };
 		DCDD4349790C20E6FE9A4800 /* PlayerCore.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = PlayerCore.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		DEC866127C392477B84EB355 /* GMTitle.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = GMTitle.cpp; sourceTree = "<group>"; };
 		DF05CE8EA8DEE2B6637F614B /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
@@ -1284,6 +1295,7 @@
 		EE0B5DF0B99A59A83FC993C8 /* FGValleyKit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FGValleyKit.swift; sourceTree = "<group>"; };
 		EE93AC4A84DBE7CD19334311 /* GameLibraryVerification.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameLibraryVerification.swift; sourceTree = "<group>"; };
 		EFC0D436F439F54CB4D78CE6 /* FGValleySoundPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FGValleySoundPlayer.swift; sourceTree = "<group>"; };
+		F0D5515F4CABCF52629BD3CF /* MacEarlierLibraryPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacEarlierLibraryPage.swift; sourceTree = "<group>"; };
 		F148F4B1C65CBE7006965CE7 /* IOSPlatformLifecycleController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSPlatformLifecycleController.swift; sourceTree = "<group>"; };
 		F15F920AEC4B17EE46EBE819 /* RGSSRuntimeKit.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = RGSSRuntimeKit.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		F21F4DEE3AE0C6A15C8C99C0 /* FGValleyConsole.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FGValleyConsole.swift; sourceTree = "<group>"; };
@@ -1462,6 +1474,7 @@
 				36DB7DEB40F86B63CCE51EEB /* AppPaths.swift */,
 				B5557A85A70A3BCF52FFF4F9 /* CompatibilityKit-Bridging-Header.h */,
 				171FA199D8556BE90CE6DADD /* DiagnosticsStore.swift */,
+				323FB6CD948F6D5C1BAAD501 /* EarlierLibrary.swift */,
 				EC8F37C778EAB5510C004518 /* EngineDetector.swift */,
 				5C57B8F5B1C0C19B55AE921C /* GameCertificationReportAssembler.swift */,
 				5E85C8216E61B5D360825255 /* GameExperienceSettingsStore.swift */,
@@ -1587,6 +1600,7 @@
 				1C00F014816473E552DB4764 /* DiagnosticArchiveStoreTests.swift */,
 				00368930F82B390F9879E069 /* DiagnosticsRetentionTests.swift */,
 				B619BB706CBCC3A5469485E8 /* DiagnosticsStoreTests.swift */,
+				A59E5EEC74EAF92BFBD54726 /* EarlierLibraryTests.swift */,
 				08BF6E09243F54C81FBE35A1 /* EngineDetectorTests.swift */,
 				816A15EBAE428C6EB4BD8D6F /* GameArtworkPipelineTests.swift */,
 				B1F7537C8E30D25B7771D213 /* GameCertificationReportAssemblerTests.swift */,
@@ -1598,6 +1612,7 @@
 				368663896C303717D806B578 /* HTMLRuntimeAdapterTests.swift */,
 				1BBA7EA96FF9D04F025AE3B6 /* HTMLSaveStoreTests.swift */,
 				47909C37568E718311F2E207 /* LibraryViewModelTests.swift */,
+				DC05957EB546B78143B7B8CA /* MacAppStoreBuildTests.swift */,
 				819ACA1722418EE6EF4BB4BB /* MacGameSaveKeepingTests.swift */,
 				3041EB541EB275FFC3223C69 /* MacGameUpdateTests.swift */,
 				C726E2136AE7C3EFF1DBBD28 /* MacLibraryImportAndLookTests.swift */,
@@ -1825,6 +1840,7 @@
 				63CA5C26C302A2E8DBF1F900 /* AppAppearanceStore.swift */,
 				91E54FCD242981A8522532C2 /* AppPerformancePreferences.swift */,
 				38C4075954AD21260AD9BE3B /* AppPerformanceStore.swift */,
+				88095BD7307DE21C9A98D760 /* AppSandbox.swift */,
 				19873F8CC6A459379C1A2167 /* CertifiedXPGameProfile.swift */,
 				4FCB269E29B9C7A7459D8967 /* CoreModels.swift */,
 				A96740AAAC3626EF9DA3D228 /* DiagnosticArchiveStore.swift */,
@@ -1932,6 +1948,7 @@
 		76479EE848E1CEE9EE358EF3 /* RGSSRuntimeKit */ = {
 			isa = PBXGroup;
 			children = (
+				5465C59E3BB9191D81BCFA2D /* ProcessInspector.swift */,
 				F638878FBD64EE9FFCC28A22 /* RGSSRuntimeSession.swift */,
 			);
 			path = RGSSRuntimeKit;
@@ -2295,6 +2312,7 @@
 				36B1A844B4A7317DFBCC75C0 /* GM8MacPlayerView.swift */,
 				5D7D079F69F89D63950F5F6E /* LibraryViewModel.swift */,
 				D7E694EAC929C252303F5A2D /* MacAppearanceEnvironment.swift */,
+				F0D5515F4CABCF52629BD3CF /* MacEarlierLibraryPage.swift */,
 				F98CA4B45278A56C9C8A8BB2 /* MacGameControls.swift */,
 				152793F5A3C013F19DA1C0A8 /* MacGameDeveloperWindows.swift */,
 				A216A257BBFF4AB3E44813C4 /* MacGameInternetPermission.swift */,
@@ -2863,7 +2881,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "if [ \"${RPGMR_SKIP_HELPER_EMBED:-0}\" = \"1\" ]; then\n  echo \"Skipping macOS helper embedding for compile-only validation.\"\n  exit 0\nfi\nif [ -x \"$SRCROOT/Scripts/package_mkxp_helpers.sh\" ]; then\n  signing_mode=\"${RPGMR_HELPER_SIGNING_MODE:-dev}\"\n  if [ \"$signing_mode\" = \"release\" ]; then\n    \"$SRCROOT/Scripts/package_mkxp_helpers.sh\" \\\n      --signing-mode release \\\n      --signing-identity \"${RPGMR_SIGNING_IDENTITY:?Developer ID identity required}\" \\\n      \"$TARGET_BUILD_DIR/$WRAPPER_NAME\"\n  else\n    dev_signing_identity=\"${EXPANDED_CODE_SIGN_IDENTITY:--}\"\n    \"$SRCROOT/Scripts/package_mkxp_helpers.sh\" \\\n      --signing-mode dev \\\n      --signing-identity \"$dev_signing_identity\" \\\n      \"$TARGET_BUILD_DIR/$WRAPPER_NAME\"\n  fi\nfi\n";
+			shellScript = "if [ \"${RPGMR_SKIP_HELPER_EMBED:-0}\" = \"1\" ]; then\n  echo \"Skipping macOS helper embedding for compile-only validation.\"\n  exit 0\nfi\nif [ -x \"$SRCROOT/Scripts/package_mkxp_helpers.sh\" ]; then\n  signing_mode=\"${RPGMR_HELPER_SIGNING_MODE:-dev}\"\n  if [ \"$signing_mode\" = \"release\" ]; then\n    \"$SRCROOT/Scripts/package_mkxp_helpers.sh\" \\\n      --signing-mode release \\\n      --signing-identity \"${RPGMR_SIGNING_IDENTITY:?Developer ID identity required}\" \\\n      \"$TARGET_BUILD_DIR/$WRAPPER_NAME\"\n  else\n    dev_signing_identity=\"${EXPANDED_CODE_SIGN_IDENTITY:--}\"\n    \"$SRCROOT/Scripts/package_mkxp_helpers.sh\" \\\n      --channel \"$FGPLAY_MAC_CHANNEL\" \\\n      --signing-mode dev \\\n      --signing-identity \"$dev_signing_identity\" \\\n      \"$TARGET_BUILD_DIR/$WRAPPER_NAME\"\n  fi\nfi\n";
 		};
 		A607DA3E0444F8EA0C0F9B7F /* Generate iOS Runtime Build Identity */ = {
 			isa = PBXShellScriptBuildPhase;
@@ -2912,6 +2930,7 @@
 			files = (
 				584BD085B6F9ACEF1CE44381 /* AppPaths.swift in Sources */,
 				E4F2A2AA3515DF59AD1DFC2B /* DiagnosticsStore.swift in Sources */,
+				7C520B0489E9C16FB0D36A06 /* EarlierLibrary.swift in Sources */,
 				0F306FC984226F638AF7DC01 /* EngineDetector.swift in Sources */,
 				C775BA2970A2FAF4384099F8 /* GameCertificationReportAssembler.swift in Sources */,
 				1420295D153D1610BAB959DD /* GameExperienceSettingsStore.swift in Sources */,
@@ -2964,6 +2983,7 @@
 				3C1709F64B5BE11FDCF9E16D /* AppAppearanceStore.swift in Sources */,
 				4EEC09838BB95375ACD70F6C /* AppPerformancePreferences.swift in Sources */,
 				BF973DE31D4187A06044133F /* AppPerformanceStore.swift in Sources */,
+				DD739404AC50E046EB55E08F /* AppSandbox.swift in Sources */,
 				8DCC76B4AA300B1AF21CC394 /* CertifiedXPGameProfile.swift in Sources */,
 				DBC77D909F2AA10926CFA579 /* CoreModels.swift in Sources */,
 				B6E4B121C9FC170DFEBFE941 /* DiagnosticArchiveStore.swift in Sources */,
@@ -3075,6 +3095,7 @@
 				C18A545C2B4245CD671829C1 /* GameExperienceCenterView.swift in Sources */,
 				8E62F981582947D9C6EE24B6 /* LibraryViewModel.swift in Sources */,
 				572CFFCC6E0212E1011D192E /* MacAppearanceEnvironment.swift in Sources */,
+				565FDB8C90F5851903A49BB6 /* MacEarlierLibraryPage.swift in Sources */,
 				8888F2292ED000ED476B7276 /* MacGameControls.swift in Sources */,
 				3981FFDBCCAA61DE1753BCAD /* MacGameDeveloperWindows.swift in Sources */,
 				568FD210EE96ADEEC45AF40E /* MacGameInternetPermission.swift in Sources */,
@@ -3168,6 +3189,7 @@
 				80933B4934B10B2F10664FEA /* DiagnosticsRetentionTests.swift in Sources */,
 				DD78A1163DF30EECCA09042D /* DiagnosticsStoreTests.swift in Sources */,
 				CF770FBD2951D5865D29D697 /* DocumentTypesTests.swift in Sources */,
+				E78490E7DDD8B7A24704E3F9 /* EarlierLibraryTests.swift in Sources */,
 				99D72C579A8B98A7C3158354 /* EngineDetectorTests.swift in Sources */,
 				8A2B952408A6EB14FE4FDA64 /* GM8MacPlayerTests.swift in Sources */,
 				B7395657403E617C7D1EE855 /* GameArchiveExtractorTests.swift in Sources */,
@@ -3182,6 +3204,7 @@
 				6957ABA0AA990D4EC254FDC4 /* HTMLSaveStoreTests.swift in Sources */,
 				EC233AEFD0BA2C1706B3CF1A /* IncomingGameFilesTests.swift in Sources */,
 				1BFECD3AB1B4833825F8A3FB /* LibraryViewModelTests.swift in Sources */,
+				BA46BE3736044199A301C225 /* MacAppStoreBuildTests.swift in Sources */,
 				A0043DE21522B646A9ED7889 /* MacGameSaveKeepingTests.swift in Sources */,
 				9E338AADD067ABB72A08253B /* MacGameUpdateTests.swift in Sources */,
 				1F286BFC7ED7A2549F466719 /* MacLibraryImportAndLookTests.swift in Sources */,
@@ -3205,6 +3228,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				03291C6A1CC068FD2F699155 /* ProcessInspector.swift in Sources */,
 				53910E20F5C357BFEC9484A4 /* RGSSRuntimeSession.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -4378,13 +4402,18 @@
 				ARCHS = arm64;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				CODE_SIGN_ENTITLEMENTS = MacResources/RPGMakerRunner.entitlements;
+				CODE_SIGN_ENTITLEMENTS = "$(FGPLAY_MAC_ENTITLEMENTS_$(FGPLAY_MAC_CHANNEL))";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
 				DEVELOPMENT_TEAM = LW2LT28Z7R;
 				ENABLE_HARDENED_RUNTIME = YES;
 				EXCLUDED_ARCHS = x86_64;
-				FGPLAY_MAC_BUNDLE_ID = com.alvarito.fgplay2.AppleLauncher;
+				FGPLAY_MAC_BUNDLE_ID = "$(FGPLAY_MAC_BUNDLE_ID_$(FGPLAY_MAC_CHANNEL))";
+				FGPLAY_MAC_BUNDLE_ID_direct = com.alvarito.fgplay2.AppleLauncher;
+				FGPLAY_MAC_BUNDLE_ID_store = com.alvarito.fgplay2.ios;
+				FGPLAY_MAC_CHANNEL = direct;
+				FGPLAY_MAC_ENTITLEMENTS_direct = MacResources/RPGMakerRunner.entitlements;
+				FGPLAY_MAC_ENTITLEMENTS_store = MacResources/AppStore.entitlements;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = MacResources/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "FGplay 2";
@@ -4450,13 +4479,18 @@
 				ARCHS = arm64;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				CODE_SIGN_ENTITLEMENTS = MacResources/RPGMakerRunner.entitlements;
+				CODE_SIGN_ENTITLEMENTS = "$(FGPLAY_MAC_ENTITLEMENTS_$(FGPLAY_MAC_CHANNEL))";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
 				DEVELOPMENT_TEAM = LW2LT28Z7R;
 				ENABLE_HARDENED_RUNTIME = YES;
 				EXCLUDED_ARCHS = x86_64;
-				FGPLAY_MAC_BUNDLE_ID = com.alvarito.fgplay2.AppleLauncher;
+				FGPLAY_MAC_BUNDLE_ID = "$(FGPLAY_MAC_BUNDLE_ID_$(FGPLAY_MAC_CHANNEL))";
+				FGPLAY_MAC_BUNDLE_ID_direct = com.alvarito.fgplay2.AppleLauncher;
+				FGPLAY_MAC_BUNDLE_ID_store = com.alvarito.fgplay2.ios;
+				FGPLAY_MAC_CHANNEL = direct;
+				FGPLAY_MAC_ENTITLEMENTS_direct = MacResources/RPGMakerRunner.entitlements;
+				FGPLAY_MAC_ENTITLEMENTS_store = MacResources/AppStore.entitlements;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = MacResources/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "FGplay 2";

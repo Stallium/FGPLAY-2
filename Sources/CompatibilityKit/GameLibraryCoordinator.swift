@@ -841,6 +841,46 @@ public actor GameLibraryCoordinator {
         return record
     }
 
+    /// Adds the games of another FGplay from its data folder, with their saves
+    /// and settings. That folder is only read.
+    public func copyLibrary(
+        from folderURL: URL,
+        progress: (@Sendable (_ title: String) -> Void)? = nil
+    ) async throws -> CopiedLibrary {
+        let didAccessSource = folderURL.startAccessingSecurityScopedResource()
+        defer { if didAccessSource { folderURL.stopAccessingSecurityScopedResource() } }
+        try await acquireGameAdmissionPermit()
+        defer { releaseGameAdmissionPermit() }
+        try await recoverPendingGameRemovals()
+        let copier = try EarlierLibraryCopy(chosen: folderURL, appPaths: appPaths)
+        let records = try await GameLibraryStore(
+            fileURL: copier.sourceURL.appendingPathComponent("library.json")
+        ).load()
+        let here = try await Set(libraryStore.load().map(\.id))
+        var result = CopiedLibrary()
+        try await Task.detached(priority: .userInitiated) { try copier.copyShared() }.value
+        for record in records {
+            try Task.checkCancellation()
+            if here.contains(record.id) {
+                result.alreadyHere.append(record.title)
+                continue
+            }
+            progress?(record.title)
+            do {
+                let copied = try await Task.detached(priority: .userInitiated) { try copier.copy(record) }.value
+                if let copied {
+                    _ = try await libraryStore.upsert(copied)
+                    result.added.append(record.title)
+                } else {
+                    result.linked.append(record.title)
+                }
+            } catch {
+                result.failed.append("\(record.title): \(error.localizedDescription)")
+            }
+        }
+        return result
+    }
+
     /// Replaces a managed copy with the newer version found in `sourceURL`,
     /// keeping its place in the library, its settings and its saves. The
     /// installed version stays until the new one is complete, and comes back
@@ -2253,7 +2293,7 @@ public actor GameLibraryCoordinator {
         }
 
         // A bookmark another build or tool created cannot always be resolved;
-        // the app is not sandboxed, so the saved path still opens the folder.
+        // outside the sandbox the saved path still opens the folder.
         if let resolvedBookmark = try? await bookmarkStore.resolveURL(for: record.id) {
             return resolvedBookmark
         }

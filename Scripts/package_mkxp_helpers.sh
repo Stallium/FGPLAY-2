@@ -10,13 +10,17 @@ MODE="embed"
 STRICT_VALIDATE=0
 SIGNING_MODE="${MKXP_SIGNING_MODE:-dev}"
 SIGNING_IDENTITY="${MKXP_SIGNING_IDENTITY:--}"
+# "direct" is the notarized download and "store" the Mac App Store, where the
+# helpers run inside the app's sandbox (FGPLAY_MAC_CHANNEL in project.yml).
+CHANNEL="${FGPLAY_MAC_CHANNEL:-direct}"
 POSITIONAL=()
 AUDIT_VARIANTS=()
 
 usage() {
   cat >&2 <<USAGE
 Usage:
-  $0 [--signing-mode dev|release] [--signing-identity IDENTITY] /path/to/App.app
+  $0 [--channel direct|store] [--signing-mode dev|release]
+     [--signing-identity IDENTITY] /path/to/App.app
   $0 --validate-only [--strict] [--variant ruby18|ruby19|ruby30]
      [--signing-mode dev|release] [artifact-root]
 
@@ -33,6 +37,9 @@ while [[ $# -gt 0 ]]; do
     --signing-mode)
       [[ $# -ge 2 ]] || { usage; exit 1; }
       SIGNING_MODE="$2"; shift 2 ;;
+    --channel)
+      [[ $# -ge 2 ]] || { usage; exit 1; }
+      CHANNEL="$2"; shift 2 ;;
     --signing-identity)
       [[ $# -ge 2 ]] || { usage; exit 1; }
       SIGNING_IDENTITY="$2"; shift 2 ;;
@@ -62,6 +69,17 @@ case "$SIGNING_MODE" in
     fi
     ;;
   *) echo "Unsupported signing mode: $SIGNING_MODE" >&2; exit 1 ;;
+esac
+
+case "$CHANNEL" in
+  direct) ;;
+  store)
+    if [[ "$SIGNING_MODE" == "release" ]]; then
+      echo "Developer ID helpers are only for the direct download." >&2
+      exit 1
+    fi
+    ;;
+  *) echo "Unsupported channel: $CHANNEL" >&2; exit 1 ;;
 esac
 
 if [[ "${#POSITIONAL[@]}" -gt 1 ]]; then
@@ -624,13 +642,40 @@ sign_helper_app() {
   xattr -dr com.apple.quarantine "$app_path" 2>/dev/null || true
   if [[ "$SIGNING_MODE" == "release" ]]; then
     sign_args+=(--timestamp --options runtime)
+  elif [[ "$CHANNEL" == "store" ]]; then
+    sign_args+=(--options runtime)
   fi
   while IFS= read -r code_path; do
     [[ -n "$code_path" ]] || continue
     codesign "${sign_args[@]}" "$code_path"
   done < <(list_macho_files "$app_path/Contents" | awk '{ print length, $0 }' | sort -rn | cut -d' ' -f2-)
+  if [[ "$CHANNEL" == "store" ]]; then
+    # Only the two permissions that make it inherit the app's sandbox: with any
+    # other the system closes the helper as soon as it starts.
+    sign_args+=(--entitlements "$ROOT_DIR/MacResources/AppStoreHelper.entitlements")
+  fi
   codesign "${sign_args[@]}" "$app_path"
   codesign --verify --deep --strict --verbose=2 "$app_path"
+}
+
+# The App Store wants every bundle to have its own identifier and version, and
+# takes no bundle that names a program it does not have, as the engine's folder of
+# pictures and fonts does. The engine opens that folder by its path.
+identify_helper_app() {
+  local variant_name="$1"
+  local info_plist="$DEST_ROOT/$variant_name/mkxp-z.app/Contents/Info.plist"
+  local assets_info_plist="$DEST_ROOT/$variant_name/mkxp-z.app/Contents/Resources/Assets.bundle/Contents/Info.plist"
+  local app_info_plist="$BUNDLE_PATH/Contents/Info.plist"
+  local app_identifier
+  local key
+
+  app_identifier="$(plutil -extract CFBundleIdentifier raw -o - "$app_info_plist")"
+  plutil -replace CFBundleIdentifier -string "$app_identifier.engine-$variant_name" "$info_plist"
+  for key in CFBundleShortVersionString CFBundleVersion; do
+    plutil -replace "$key" -string "$(plutil -extract "$key" raw -o - "$app_info_plist")" "$info_plist"
+  done
+  plutil -replace CFBundleIdentifier -string "$app_identifier.engine-$variant_name.assets" "$assets_info_plist"
+  plutil -remove CFBundleExecutable "$assets_info_plist"
 }
 
 # The three helpers bring the same soundbank and graphics libraries (some 44 MB
@@ -759,11 +804,19 @@ done
 
 for variant_name in "${embedded_variants[@]}"; do
   share_repeated_files "$variant_name"
+  [[ "$CHANNEL" != "store" ]] || identify_helper_app "$variant_name"
   sign_helper_app "$DEST_ROOT/$variant_name/mkxp-z.app"
 done
 
-ruby "$ROOT_DIR/Scripts/synchronize_embedded_mkxp_metadata.rb" \
-  --update "$DEST_ROOT"
+# Apple signs the App Store's helpers again, so there the app also needs a
+# fingerprint of their code that does not depend on the signature.
+if [[ "$CHANNEL" == "store" ]]; then
+  ruby "$ROOT_DIR/Scripts/synchronize_embedded_mkxp_metadata.rb" \
+    --update-resignable "$DEST_ROOT"
+else
+  ruby "$ROOT_DIR/Scripts/synchronize_embedded_mkxp_metadata.rb" \
+    --update "$DEST_ROOT"
+fi
 ruby "$ROOT_DIR/Scripts/synchronize_embedded_mkxp_metadata.rb" \
   --verify "$DEST_ROOT"
 

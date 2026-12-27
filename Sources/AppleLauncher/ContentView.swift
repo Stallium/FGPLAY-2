@@ -371,7 +371,11 @@ struct ContentView: View {
                 lastOpenedID: lastOpenedGameID,
                 artworkMaximumPixelSize: performanceResolution.workload.thumbnailMaximumPixelDimension,
                 actions: gameActions,
-                onImport: { if canImport { isAddingGame = true } }
+                onImport: { if canImport { isAddingGame = true } },
+                onEarlierLibrary: {
+                    show(.settings)
+                    settingsPage = .earlierLibrary
+                }
             )
             .id(selectedDestination)
             .environment(\.fgStageRests, model.activeLaunch != nil)

@@ -11,7 +11,8 @@ SHARED_VARIANT = "ruby30"
 SHARED_FILE = %r{\AContents/(?:Game|Frameworks)/[A-Za-z0-9][A-Za-z0-9._-]*\z}.freeze
 
 # SHA-256 of the files a helper takes from SHARED_VARIANT instead of its own copy.
-def shared_file_digests(root, variant, metadata)
+# With `by_code` libraries are known by their code, which signing again keeps.
+def shared_file_digests(root, variant, metadata, by_code:)
   files = metadata["sharedFiles"]
   return nil if files.nil? && metadata["sharedVariant"].nil?
   unless variant != SHARED_VARIANT && metadata["sharedVariant"] == SHARED_VARIANT &&
@@ -24,8 +25,39 @@ def shared_file_digests(root, variant, metadata)
     if !File.file?(shared) || File.symlink?(shared) || File.exist?(own) || File.symlink?(own)
       abort_with("#{variant} shared file is missing or repeated: #{file}")
     end
-    [file, Digest::SHA256.file(shared).hexdigest]
+    [file, (executable_code_sha256(shared) if by_code) || Digest::SHA256.file(shared).hexdigest]
   end
+end
+
+# SHA-256 of a 64-bit executable as if it had no signature, the same value as
+# RuntimeCodeIdentity.executableCodeSHA256 in the app: the bytes before the
+# signature, with zeros in the header fields that hold a size that depends on it.
+def executable_code_sha256(path)
+  data = File.binread(path)
+  return nil unless data.byteslice(0, 4) == "\xCF\xFA\xED\xFE".b
+
+  signature_offset = nil
+  size_fields = []
+  cursor = 32
+  data.byteslice(16, 4).unpack1("V").times do
+    command, size = data.byteslice(cursor, 8).to_s.unpack("VV")
+    return nil if size.nil? || size < 8
+
+    if command == 0x1d
+      signature_offset, signature_size = data.byteslice(cursor + 8, 8).unpack("VV")
+      return nil unless signature_offset + signature_size == data.bytesize
+
+      size_fields << [cursor + 12, 4]
+    elsif command == 0x19 && data.byteslice(cursor + 8, 16) == "__LINKEDIT".b.ljust(16, "\0")
+      size_fields << [cursor + 32, 8] << [cursor + 48, 8]
+    end
+    cursor += size
+  end
+  return nil unless signature_offset
+
+  code = data.byteslice(0, signature_offset)
+  size_fields.each { |offset, length| code[offset, length] = "\0".b * length }
+  Digest::SHA256.hexdigest(code)
 end
 
 class RejectDuplicateKeysHash < Hash
@@ -41,13 +73,25 @@ def abort_with(message)
   exit(1)
 end
 
+if ARGV.length == 2 && ARGV.first == "--code-sha256"
+  puts(executable_code_sha256(ARGV.last) || abort_with("not a signed executable: #{ARGV.last}"))
+  exit
+end
+
 mode = ARGV.shift
 root_argument = ARGV.shift
+# --update-resignable also records the fingerprint that survives a new signature.
+resignable = mode == "--update-resignable"
+mode = "--update" if resignable
+# After the App Store export signs the helpers again only their code is the same.
+resigned = mode == "--verify-resigned"
+mode = "--verify" if resigned
 unless %w[--update --verify].include?(mode) &&
        root_argument &&
        ARGV.empty?
   abort_with(
-    "usage: #{$PROGRAM_NAME} --update|--verify /path/to/Resources/MKXP"
+    "usage: #{$PROGRAM_NAME} --update|--update-resignable|--verify|--verify-resigned /path/to/Resources/MKXP, " \
+    "or --code-sha256 /path/to/executable"
   )
 end
 
@@ -108,9 +152,17 @@ EXPECTED_VARIANTS.each do |variant|
   end
 
   executable_sha256 = Digest::SHA256.file(executable_path).hexdigest
-  shared_files = shared_file_digests(root, variant, metadata)
+  by_code = resignable || (mode == "--verify" && metadata.key?("executableCodeSHA256"))
+  shared_files = shared_file_digests(root, variant, metadata, by_code: by_code)
+  code_sha256 = executable_code_sha256(executable_path) if by_code
+  abort_with("#{variant} executable is not signed") if resignable && code_sha256.nil?
   if mode == "--update"
     metadata["executableSHA256"] = executable_sha256
+    if resignable
+      metadata["executableCodeSHA256"] = code_sha256
+    else
+      metadata.delete("executableCodeSHA256")
+    end
     metadata["sharedFiles"] = shared_files if shared_files
     original_mode = File.stat(metadata_path).mode & 0o777
     temporary = Tempfile.new(
@@ -130,7 +182,8 @@ EXPECTED_VARIANTS.each do |variant|
     end
   end
 
-  recorded_sha256 = if mode == "--update"
+  abort_with("#{variant} metadata has no fingerprint of its code") if resigned && !by_code
+  recorded_sha256 = if mode == "--update" || resigned
                       executable_sha256
                     else
                       metadata["executableSHA256"]
@@ -141,6 +194,9 @@ EXPECTED_VARIANTS.each do |variant|
     abort_with(
       "#{variant} metadata SHA does not match the final signed executable"
     )
+  end
+  if mode == "--verify" && metadata["executableCodeSHA256"] != code_sha256
+    abort_with("#{variant} metadata does not match the code of its executable")
   end
   if mode == "--verify" && shared_files && metadata["sharedFiles"].to_h != shared_files
     abort_with("#{variant} metadata SHA does not match its shared files")

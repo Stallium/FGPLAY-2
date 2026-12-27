@@ -72,6 +72,7 @@ final class RGSSLaunchLifecycleTests: XCTestCase {
         XCTAssertFalse(session.isSessionActive)
         XCTAssertFalse(session.logSummary.processAlive)
         XCTAssertTrue(session.shutdownProgress.wasForced)
+        XCTAssertEqual(session.shutdownProgress.stage, .completed)
     }
 
     func testTerminationWaitsForEOFAndPreservesFinalUnterminatedChunk() async throws {

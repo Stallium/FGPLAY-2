@@ -21,6 +21,7 @@ protocol LibraryViewModelCoordinating: Actor {
         from sourceURL: URL,
         progress: (@Sendable (GameImportProgress) -> Void)?
     ) async throws -> GameRecord
+    func copyLibrary(from folderURL: URL, progress: (@Sendable (_ title: String) -> Void)?) async throws -> CopiedLibrary
     func update(_ record: GameRecord) async throws
     func remove(gameID: UUID) async throws
     func remove(gameID: UUID, keepingSaves: Bool) async throws
@@ -176,6 +177,9 @@ actor RecoverableLibraryCoordinator: LibraryViewModelCoordinating {
     }
     func updateGame(gameID: UUID, from url: URL, progress: (@Sendable (GameImportProgress) -> Void)?) async throws -> GameRecord {
         try await resolved().updateGame(gameID: gameID, from: url, progress: progress)
+    }
+    func copyLibrary(from folderURL: URL, progress: (@Sendable (_ title: String) -> Void)?) async throws -> CopiedLibrary {
+        try await resolved().copyLibrary(from: folderURL, progress: progress)
     }
     func update(_ record: GameRecord) async throws { try await resolved().update(record) }
     func remove(gameID: UUID) async throws { try await resolved().remove(gameID: gameID) }
@@ -558,6 +562,18 @@ final class LibraryViewModel: ObservableObject {
             }
         }
         gameImportTask = task
+    }
+
+    /// Brings the games and saves of another FGplay from its data folder.
+    func copyLibrary(from folder: URL, onGame: @escaping @MainActor (_ title: String) -> Void) async throws -> CopiedLibrary {
+        isBusy = true
+        defer { isBusy = false }
+        let result = try await coordinator.copyLibrary(from: folder) { title in
+            Task { @MainActor in onGame(title) }
+        }
+        refreshDisplayNames()
+        await load()
+        return result
     }
 
     private func importGame(
@@ -1252,8 +1268,20 @@ final class LibraryViewModel: ObservableObject {
         await stopActiveRuntime(reason: .applicationTermination)
     }
 
-    /// The launcher runs MV/MZ and GameMaker 8 games itself, with a sheet
-    /// open, and macOS refuses to quit while a sheet is open.
+    /// Closes the open game as its own button would, sheet included: every game
+    /// has one while it plays, and macOS refuses to quit while a sheet is open.
+    func closeGameToQuit() async {
+        if case .rgss = activeLaunch {
+            // It runs in a process of its own; the sheet goes once it has closed.
+            await stopActiveRuntime(reason: .applicationTermination)
+            return
+        }
+        // Now, not when the panel notices that it is gone: the game may be writing a save.
+        gameMakerPlayer?.stop()
+        activeLaunch = nil
+    }
+
+    /// The launcher runs MV/MZ and GameMaker 8 games itself, in its own window.
     var isPlayingInSheet: Bool {
         switch activeLaunch {
         case .html, .gameMaker8:

@@ -258,6 +258,7 @@ struct MacValleyLibraryScreen: View {
     let artworkMaximumPixelSize: Int
     let actions: MacGameActions
     let onImport: () -> Void
+    let onEarlierLibrary: () -> Void
 
     @State private var featureHasPhotos = false
 
@@ -379,6 +380,18 @@ struct MacValleyLibraryScreen: View {
             } else if isEmpty, !model.games.isEmpty {
                 FGWindow(title: section.title, tab: FG.sky) {
                     Text(section.emptyNote).fgText().fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            if model.games.isEmpty, !model.isLoadingLibrary, MacEarlierLibrary.isOffered, MacEarlierLibrary.exists {
+                FGWindow(title: MacEarlierLibrary.title, tab: FG.sky) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Veo otro FGplay en este Mac. Puedo copiar aquí sus juegos y sus partidas.")
+                            .fgText().fixedSize(horizontal: false, vertical: true)
+                        Button("Traerlos", action: onEarlierLibrary)
+                            .fgText(.body, bold: true)
+                            .buttonStyle(FGPixelButtonStyle(face: .paper))
+                            .accessibilityIdentifier("library.earlierLibrary")
+                    }
                 }
             }
             if !issues.isEmpty {

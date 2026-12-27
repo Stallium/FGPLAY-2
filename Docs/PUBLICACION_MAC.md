@@ -97,3 +97,59 @@ gh release create mac-0.1.0-35 --repo Stallium/FGPLAY-2 --draft \
 ```
 
 El borrador no es público ni crea el tag hasta que se publica desde GitHub.
+
+## La versión de la App Store
+
+Sale del mismo código y del mismo target. Un solo ajuste de compilación elige la
+variante: `FGPLAY_MAC_CHANNEL`, que vale `direct` (la descarga, por defecto) o
+`store`. Con `store` cambian cuatro cosas:
+
+| | Descarga | App Store |
+|---|---|---|
+| Identificador | `com.alvarito.fgplay2.AppleLauncher` | `com.alvarito.fgplay2.ios`, el de iPhone y iPad: una sola ficha |
+| Permisos | `MacResources/RPGMakerRunner.entitlements` | `MacResources/AppStore.entitlements`, con App Sandbox |
+| Motores | sin sandbox | `MacResources/AppStoreHelper.entitlements`: heredan el de la app, y nada más |
+| Sello de los motores | el SHA-256 del archivo | además, el de su código (`executableCodeSHA256`) |
+
+```bash
+Scripts/dev/release-mac-store.sh --build 44
+```
+
+Deja `~/FGplay2Work/mac-store/0.1.0-44/FGplay-2-0.1.0-44-AppStore.pkg` firmado y
+comprobado. **No sube nada**: el paquete se sube después con Transporter. Cada
+subida de una misma versión necesita un número de build mayor. Con
+`--check ARCHIVO.pkg` solo comprueba un paquete ya hecho.
+
+Hace falta el certificado «Mac Installer Distribution» en el llavero. El perfil
+de la tienda lo crea Xcode al exportar.
+
+### Por qué hay dos sellos
+
+Antes de abrir un juego, la app comprueba que el motor es el suyo. En la
+descarga compara el archivo entero. En la tienda no puede: Xcode firma los
+motores otra vez al exportar y Apple vuelve a hacerlo al repartir la app. Lo que
+no cambia es su código, así que allí se compara el archivo sin la firma.
+
+### Los permisos, uno a uno
+
+- `files.user-selected.read-write`: leer el juego que elige la persona, y
+  escribir las copias de partidas donde diga.
+- `files.bookmarks.app-scope`: volver a abrir la carpeta de un juego vinculado
+  la próxima vez. La app la mantiene abierta mientras funciona, y así el motor
+  también la ve.
+- `assets.pictures.read-write`: las capturas van a Imágenes › FGplay 2.
+- `device.usb`: los mandos USB que macOS no conoce por su cuenta. Los de Xbox,
+  PlayStation, Switch y MFi no lo necesitan; los genéricos los abre el motor
+  de RPG Maker directamente, y sin este permiso macOS se lo niega.
+- `network.client`: iCloud y los juegos a los que la persona deja conectarse.
+
+### Lo que hay que saber
+
+- Los datos viven en `~/Library/Containers/com.alvarito.fgplay2.ios/`. La
+  biblioteca de la descarga no se ve desde ahí: *Ajustes › Traer mi biblioteca*
+  la **copia** cuando la persona confirma la carpeta. No hay que usar la
+  migración automática de macOS (`container-migration.plist`): mueve los
+  archivos y dejaría vacía la otra app.
+- Un motor con permisos de más no arranca: macOS lo cierra al abrirlo.
+- `ps` no funciona dentro del sandbox. Los procesos del juego se miran con
+  `ProcessInspector`.

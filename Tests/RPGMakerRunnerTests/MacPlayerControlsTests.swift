@@ -95,6 +95,56 @@ final class MacPlayerControlsTests: XCTestCase {
         XCTAssertEqual(session.fastForwardSpeeds, [.x200])
     }
 
+    /// The app keeps one sound bank for its three engines. An engine that
+    /// finds it outside the folder it was told is its own refuses to run fast,
+    /// so ×2, ×3 and ×4 would do nothing in the games of the other two.
+    func testTheSharedSoundBankIsInsideTheFolderTheEngineTakesAsItsOwn() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("helpers \(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        func helper(_ variant: String, soundBank: Bool) throws -> URL {
+            let app = root.appendingPathComponent("\(variant)/mkxp-z.app", isDirectory: true)
+            let game = app.appendingPathComponent("Contents/Game", isDirectory: true)
+            try FileManager.default.createDirectory(at: game, withIntermediateDirectories: true)
+            if soundBank {
+                try Data("sf2".utf8).write(to: game.appendingPathComponent("soundfont.sf2"))
+            }
+            return app
+        }
+        let shared = try helper("ruby30", soundBank: true)
+        let runners = [
+            try helper("ruby18", soundBank: false),
+            try helper("ruby19", soundBank: true),
+            shared
+        ]
+        for runner in runners {
+            let bank = try XCTUnwrap(RGSSRuntimeSession.resolveBundledSoundFontURL(in: runner))
+            let declared = RGSSRuntimeSession.helperRootURL(runnerBundleURL: runner, bundledSoundFontURL: bank)
+            for file in [bank, runner.appendingPathComponent("Contents/MacOS/mkxp-z")] {
+                XCTAssertTrue(
+                    file.standardizedFileURL.pathComponents
+                        .starts(with: declared.standardizedFileURL.pathComponents),
+                    "\(file.path) is outside \(declared.path)"
+                )
+            }
+        }
+        // An engine with its own bank, and any bank from elsewhere, keep the
+        // folder as narrow as it was.
+        let own = RGSSRuntimeSession.helperRootURL(
+            runnerBundleURL: shared,
+            bundledSoundFontURL: RGSSRuntimeSession.resolveBundledSoundFontURL(in: shared)
+        )
+        XCTAssertEqual(own, shared)
+        XCTAssertEqual(
+            RGSSRuntimeSession.helperRootURL(
+                runnerBundleURL: shared,
+                bundledSoundFontURL: URL(fileURLWithPath: "/tmp/other.sf2")
+            ),
+            shared
+        )
+        XCTAssertEqual(RGSSRuntimeSession.helperRootURL(runnerBundleURL: shared, bundledSoundFontURL: nil), shared)
+    }
+
     @MainActor
     func testFrameCaptureWaitsForItsOwnEngineReply() async throws {
         let request = makeRequest()

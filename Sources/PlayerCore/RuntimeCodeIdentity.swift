@@ -299,6 +299,24 @@ public enum RuntimeCodeIdentity {
             .map { String(format: "%02x", $0) }
             .joined()
     }
+
+    /// SHA-256 of a 64-bit executable as if it had no signature: it stays the
+    /// same when somebody signs it again, as the App Store does with every
+    /// program inside an app, and changes with any other byte. Nil for files
+    /// that are not a signed executable for one architecture.
+    /// Scripts/synchronize_embedded_mkxp_metadata.rb computes the same value.
+    public static func executableCodeSHA256(of data: Data) -> String? {
+        guard let layout = MachOCodeSignature.signatureLayout(in: data) else {
+            return nil
+        }
+        var code = Data(data.prefix(layout.signatureOffset))
+        for range in layout.signatureSizeFields {
+            code.replaceSubrange(range, with: Data(count: range.count))
+        }
+        return SHA256.hash(data: code)
+            .map { String(format: "%02x", $0) }
+            .joined()
+    }
 }
 
 private enum MachOCodeSignature {
@@ -316,6 +334,8 @@ private enum MachOCodeSignature {
     private static let fat64: UInt32 = 0xcafe_babf
     private static let fat64Swapped: UInt32 = 0xbfba_feca
     private static let loadCodeSignature: UInt32 = 0x1d
+    private static let loadSegment64: UInt32 = 0x19
+    private static let linkEditName = Data("__LINKEDIT".utf8) + Data(count: 6)
 
     static func isMachO(_ data: Data) -> Bool {
         guard let magic = try? readUInt32(data, at: 0, endian: .big) else {
@@ -564,6 +584,36 @@ private enum MachOCodeSignature {
             throw MachOError.malformed
         }
         return ranges
+    }
+
+    /// Where the signature of a thin 64-bit executable starts, and the header
+    /// fields whose value depends on the size of that signature.
+    static func signatureLayout(
+        in data: Data
+    ) -> (signatureOffset: Int, signatureSizeFields: [Range<Int>])? {
+        let data = data.startIndex == 0 ? data : Data(data)
+        guard (try? readUInt32(data, at: 0, endian: .big)) == machO64Swapped,
+              let signature = try? excludedRanges(in: data),
+              signature.count == 1,
+              signature[0].upperBound == data.count,
+              let commandCount = try? readUInt32(data, at: 16, endian: .little)
+        else { return nil }
+        var fields: [Range<Int>] = []
+        var cursor = 32
+        for _ in 0..<commandCount {
+            guard let command = try? readUInt32(data, at: cursor, endian: .little),
+                  let size = try? readUInt32(data, at: cursor + 4, endian: .little)
+            else { return nil }
+            if command == loadCodeSignature {
+                fields.append((cursor + 12)..<(cursor + 16))
+            } else if command == loadSegment64, size >= 72,
+                      data[(cursor + 8)..<(cursor + 24)] == linkEditName {
+                fields.append((cursor + 32)..<(cursor + 40))
+                fields.append((cursor + 48)..<(cursor + 56))
+            }
+            cursor += Int(size)
+        }
+        return (signature[0].lowerBound, fields)
     }
 
     private static func readUInt32(

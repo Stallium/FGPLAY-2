@@ -1154,9 +1154,14 @@ private final class InvisibleSettingsFileManager: FileManager, @unchecked Sendab
     override func fileExists(atPath path: String) -> Bool { false }
 }
 
-/// Only `MacGameUpdateTests` updates games. In the app every coordinator has to
-/// do it, so this default lives here.
+/// Only `MacGameUpdateTests` updates games and only `EarlierLibraryTests`
+/// brings another library. In the app every coordinator has to do both, so
+/// these defaults live here.
 extension LibraryViewModelCoordinating {
+    func copyLibrary(from _: URL, progress _: (@Sendable (_ title: String) -> Void)?) async throws -> CopiedLibrary {
+        throw EarlierLibraryError.notALibrary
+    }
+
     func updateGame(
         gameID _: UUID,
         from _: URL,
@@ -2314,10 +2319,10 @@ final class MacLibraryParityTests: XCTestCase {
             return XCTFail("The GameMaker 8 player should be presented")
         }
         XCTAssertTrue(model.isPlaySessionRunning)
-        XCTAssertTrue(model.isPlayingInSheet, "quitting has to close the sheet first")
+        XCTAssertTrue(model.isPlayingInSheet)
 
         clock.advance(by: 240)
-        model.activeLaunch = nil
+        await model.closeGameToQuit()
 
         XCTAssertFalse(model.isPlayingInSheet)
         XCTAssertFalse(model.isPlaySessionRunning)
@@ -2364,6 +2369,46 @@ final class MacLibraryParityTests: XCTestCase {
         XCTAssertFalse(model.isPlaySessionRunning)
         XCTAssertEqual(playStats.stats(for: record.id).totalPlaySeconds, 125, accuracy: 0.001)
         XCTAssertEqual(playStats.stats(for: record.id).sessionCount, 1)
+    }
+
+    func testQuittingClosesAnRPGMakerGameAndItsSheet() async throws {
+        let clock = ParityTestClock()
+        let record = makeGameRecord(title: "Lumbra")
+        let request = makeTestLaunchRequest(gameID: record.id, gameTitle: record.title)
+        let prepared = makePreparedLaunch(for: request)
+        let coordinator = MockLibraryCoordinator(launchContext: (record, request))
+        let model = LibraryViewModel(
+            coordinator: coordinator,
+            rgssLaunchSessionFactory: { request in
+                RGSSLaunchSession(
+                    request: request,
+                    prepareOperation: { _ in prepared },
+                    processStartStrategy: { _, _ in 9_191 },
+                    diagnosticsStore: DiagnosticsStore(
+                        directoryURL: FileManager.default.temporaryDirectory
+                            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+                    )
+                )
+            },
+            playStats: playStats,
+            displayNameDefaults: defaults,
+            archiveExtractionRoot: workspace,
+            playClock: { clock.now }
+        )
+        model.games = [record]
+        model.selectedGameID = record.id
+
+        model.launch(record)
+        let didRecordLaunch = await coordinator.waitUntilUpdatedRecordCount(1)
+        XCTAssertTrue(didRecordLaunch)
+        XCTAssertNotNil(model.activeRGSSSession)
+        XCTAssertNotNil(model.activeLaunch, "macOS does not quit while the game's sheet is open")
+
+        await model.closeGameToQuit()
+
+        XCTAssertNil(model.activeLaunch)
+        XCTAssertNil(model.activeRGSSSession)
+        XCTAssertFalse(model.isPlaySessionRunning)
     }
 
     func testStaleRuntimeCallbackDoesNotEndTheCurrentPlaySession() {

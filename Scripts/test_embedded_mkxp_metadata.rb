@@ -106,6 +106,54 @@ Dir.mktmpdir("rpgmr-embedded-helper-metadata-") do |root|
   check(!status.success?, "update accepted a missing shared file")
   File.binwrite(soundbank, "soundbank v1")
 
+  # The App Store build is signed again on its way: its code has to stay the same.
+  stdout, stderr, status = run_synchronizer("--update", root)
+  check(status.success?, "update before the store failed:\n#{stdout}\n#{stderr}")
+  _stdout, _stderr, status = run_synchronizer("--verify-resigned", root)
+  check(!status.success?, "a download was accepted after being signed again")
+  _stdout, _stderr, status = run_synchronizer("--update-resignable", root)
+  check(!status.success?, "an unsigned executable was accepted for the store")
+  executables = VARIANTS.map { |name| File.join(root, name, "mkxp-z.app", "Contents", "MacOS", "mkxp-z-arm64") }
+  library = File.join(root, "ruby30", "mkxp-z.app", "Contents", "Frameworks", "libEGL.dylib")
+  FileUtils.mkdir_p(File.dirname(library))
+  source = File.join(root, "engine.c")
+  File.write(source, "int main(void) { return 0; }\n")
+  signed = executables + [library]
+  sign = lambda do |identifier|
+    signed.each do |path|
+      _output, status = Open3.capture2e("/usr/bin/codesign", "--force", "--sign", "-", "--identifier", identifier, path)
+      check(status.success?, "codesign failed")
+    end
+  end
+  signed.each do |path|
+    output, status = Open3.capture2e("/usr/bin/xcrun", "clang", "-arch", "arm64", "-o", path, source)
+    check(status.success?, "clang failed:\n#{output}")
+  end
+  sign.call("packaged")
+  shared = JSON.parse(File.read(shared_path))
+  shared["sharedFiles"]["Contents/Frameworks/libEGL.dylib"] = nil
+  File.write(shared_path, JSON.generate(shared))
+  stdout, stderr, status = run_synchronizer("--update-resignable", root)
+  check(status.success?, "store update failed:\n#{stdout}\n#{stderr}")
+  %w[--verify --verify-resigned].each do |mode|
+    stdout, stderr, status = run_synchronizer(mode, root)
+    check(status.success?, "store #{mode} failed:\n#{stdout}\n#{stderr}")
+  end
+  sign.call("signed.again.by.the.store")
+  _stdout, _stderr, status = run_synchronizer("--verify", root)
+  check(!status.success?, "strict verification accepted helpers signed again")
+  stdout, stderr, status = run_synchronizer("--verify-resigned", root)
+  check(status.success?, "helpers signed again were refused:\n#{stdout}\n#{stderr}")
+  signed.each do |path|
+    original = File.binread(path)
+    changed = original.dup
+    changed.setbyte(changed.bytesize / 4, changed.getbyte(changed.bytesize / 4) ^ 1)
+    File.binwrite(path, changed)
+    _stdout, _stderr, status = run_synchronizer("--verify-resigned", root)
+    check(!status.success?, "other code was accepted: #{path}")
+    File.binwrite(path, original)
+  end
+
   metadata_path = File.join(root, "ruby18", "metadata.json")
   metadata = JSON.parse(File.read(metadata_path))
   metadata["actualExecutable"] = "../escape"

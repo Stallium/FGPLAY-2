@@ -393,8 +393,14 @@ public actor SaveBackupStore {
         }
         let metadata = try verifyBackup(gameID: gameID, backupID: backupID)
         let source = try backupURL(gameID: gameID, backupID: backupID)
-        let staging = packageURL.deletingLastPathComponent()
-            .appendingPathComponent(".rpgmrsave-export-\(UUID().uuidString)", isDirectory: true)
+        // Prepared in the folder macOS keeps for this and not next to the
+        // package: inside the App Sandbox, choosing where to save opens the way
+        // to that one file.
+        let stagingRoot = try fileManager.url(
+            for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: packageURL, create: true
+        )
+        defer { try? fileManager.removeItem(at: stagingRoot) }
+        let staging = stagingRoot.appendingPathComponent(packageURL.lastPathComponent, isDirectory: true)
         do {
             try fileManager.copyItem(at: source, to: staging)
             let package = SaveBackupPackageMetadata(backup: metadata)

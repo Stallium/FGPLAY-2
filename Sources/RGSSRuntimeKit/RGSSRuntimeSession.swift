@@ -6620,12 +6620,16 @@ public final class RGSSLaunchSession: ObservableObject, Identifiable {
             return
         }
 
-        updateShutdownProgress(
-            .verifyingExit,
-            startedAt: shutdownStartedAt,
-            message: "Verificando EOF de logs y ausencia de procesos descendientes.",
-            wasForced: terminationForcedKillPIDs.contains(processIdentifier)
-        )
+        // The system's own notice that the game ended may have finished all this
+        // while we waited; what it recorded stays.
+        if terminationRequestedAt != nil {
+            updateShutdownProgress(
+                .verifyingExit,
+                startedAt: shutdownStartedAt,
+                message: "Verificando EOF de logs y ausencia de procesos descendientes.",
+                wasForced: terminationForcedKillPIDs.contains(processIdentifier)
+            )
+        }
         await finalizeProcessTerminationIfNeeded(process)
     }
 
@@ -6693,37 +6697,7 @@ public final class RGSSLaunchSession: ObservableObject, Identifiable {
     }
 
     private static func descendantProcessIdentifiers(rootPID: pid_t) -> [pid_t] {
-        let probe = Process()
-        let output = Pipe()
-        probe.executableURL = URL(fileURLWithPath: "/bin/ps")
-        probe.arguments = ["-axo", "pid=,ppid="]
-        probe.standardOutput = output
-        probe.standardError = FileHandle.nullDevice
-        do {
-            try probe.run()
-            probe.waitUntilExit()
-        } catch {
-            return []
-        }
-
-        let data = output.fileHandleForReading.readDataToEndOfFile()
-        guard let text = String(data: data, encoding: .utf8) else { return [] }
-        var childrenByParent: [pid_t: [pid_t]] = [:]
-        for line in text.split(whereSeparator: \.isNewline) {
-            let fields = line.split(whereSeparator: \.isWhitespace)
-            guard fields.count >= 2,
-                  let pid = pid_t(String(fields[0])),
-                  let parentPID = pid_t(String(fields[1])) else { continue }
-            childrenByParent[parentPID, default: []].append(pid)
-        }
-
-        var result: [pid_t] = []
-        var pending = childrenByParent[rootPID] ?? []
-        while let pid = pending.popLast() {
-            result.append(pid)
-            pending.append(contentsOf: childrenByParent[pid] ?? [])
-        }
-        return result
+        ProcessInspector.descendants(of: rootPID)
     }
 
     private func requestGracefulApplicationTermination(processIdentifier: pid_t) -> Bool {
@@ -7174,28 +7148,7 @@ public final class RGSSLaunchSession: ObservableObject, Identifiable {
     }
 
     private static func currentProcessCPUPercent() -> Double {
-        let probe = Process()
-        let outputPipe = Pipe()
-        probe.executableURL = URL(fileURLWithPath: "/bin/ps")
-        probe.arguments = [
-            "-p",
-            "\(ProcessInfo.processInfo.processIdentifier)",
-            "-o",
-            "%cpu="
-        ]
-        probe.standardOutput = outputPipe
-        probe.standardError = Pipe()
-
-        do {
-            try probe.run()
-            probe.waitUntilExit()
-            let data = try outputPipe.fileHandleForReading.readToEnd() ?? Data()
-            let value = String(decoding: data, as: UTF8.self)
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            return Double(value) ?? 0.0
-        } catch {
-            return 0.0
-        }
+        ProcessInspector.currentProcessCPUPercent()
     }
 
     private static func terminationReasonName(for reason: Process.TerminationReason) -> String {
@@ -8052,6 +8005,8 @@ public actor RGSSRuntimeSession {
     private struct HelperArtifactMetadata: Decodable {
         let actualExecutable: String
         let executableSHA256: String
+        /// Only in the App Store build, where Apple signs the helpers again.
+        let executableCodeSHA256: String?
         let capabilities: [String]
     }
 
@@ -8595,7 +8550,9 @@ public actor RGSSRuntimeSession {
             activeRuntimeGameRootURL.path(percentEncoded: false)
         environment["RPGMR_RUNTIME_ROOT"] =
             workingDirectory.path(percentEncoded: false)
-        if let helperRootURL = resolution.runnerBundleURL {
+        if let helperRootURL = resolution.runnerBundleURL.map({
+            Self.helperRootURL(runnerBundleURL: $0, bundledSoundFontURL: bundledSoundFontURL)
+        }) {
             environment["RPGMR_HELPER_ROOT"] =
                 helperRootURL.path(percentEncoded: false)
         }
@@ -9683,7 +9640,11 @@ public actor RGSSRuntimeSession {
         }
 
         let executableSHA256 = sha256Hex(for: executableData)
-        guard metadata.executableSHA256.lowercased() == executableSHA256 else {
+        guard metadata.executableSHA256.lowercased() == executableSHA256 ||
+                metadata.executableCodeSHA256.map({
+                    $0.lowercased() == RuntimeCodeIdentity.executableCodeSHA256(of: executableData)
+                }) == true
+        else {
             throw helperValidationError(
                 "El SHA-256 del helper mkxp-z no coincide con su metadata. Reconstruye los helpers antes de iniciar este juego."
             )
@@ -10261,7 +10222,23 @@ public actor RGSSRuntimeSession {
         })
     }
 
-    private static func resolveBundledSoundFontURL(in runnerBundleURL: URL?) -> URL? {
+    /// The folder whose files the engine takes as its own. It runs fast only
+    /// when every file it uses is in there, in the game or in the launch, so
+    /// with the shared sound bank it is the folder that holds the helpers.
+    static func helperRootURL(runnerBundleURL: URL, bundledSoundFontURL: URL?) -> URL {
+        guard let bundledSoundFontURL else { return runnerBundleURL }
+        let soundFont = bundledSoundFontURL.standardizedFileURL.pathComponents
+        let runner = runnerBundleURL.standardizedFileURL.pathComponents
+        guard !soundFont.starts(with: runner) else { return runnerBundleURL }
+        let helpersURL = runnerBundleURL
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        return soundFont.starts(with: helpersURL.standardizedFileURL.pathComponents)
+            ? helpersURL
+            : runnerBundleURL
+    }
+
+    static func resolveBundledSoundFontURL(in runnerBundleURL: URL?) -> URL? {
         guard let runnerBundleURL else {
             return nil
         }
@@ -14677,8 +14654,10 @@ enum PokemonCompatibilityScriptLibrary {
     }
 
     /// The Ruby used to check generated scripts, or nil when this Mac has none.
+    /// The App Store build starts no program that does not come inside it.
     private static func rubySyntaxValidatorExecutableURL(for runnerVariant: MKXPRunnerVariant) -> URL? {
 #if os(macOS)
+        guard !AppSandbox.isActive else { return nil }
         let fm = FileManager.default
         let home = fm.homeDirectoryForCurrentUser
         let runnerFolderName: String

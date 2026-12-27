@@ -184,19 +184,17 @@ private final class RPGMakerRunnerApplicationDelegate: NSObject, NSApplicationDe
     }
 
     /// macOS refuses to quit while a sheet is open ("blocked by modal sheet")
-    /// without asking the app, and MV/MZ and GameMaker 8 games have one while
-    /// they play. The game is closed as its own button would, then the app quits.
+    /// without asking the app, and every game has one while it plays. The game
+    /// is closed as its own button would, then the app quits.
     func quitClosingSheetGame() {
-        guard let model, model.isPlayingInSheet else {
+        guard let model, model.activeLaunch != nil else {
             NSApp.terminate(nil)
             return
         }
         guard !isQuittingFromSheet else { return }
         isQuittingFromSheet = true
-        // Now, not when the panel notices that it is gone: the game may be writing a save.
-        model.gameMakerPlayer?.stop()
-        model.activeLaunch = nil
         Task { @MainActor [weak self] in
+            await model.closeGameToQuit()
             // The sheet takes a moment to leave the window.
             for _ in 0..<40 where NSApp.windows.contains(where: { $0.isSheet && $0.isVisible }) {
                 try? await Task.sleep(for: .milliseconds(50))
