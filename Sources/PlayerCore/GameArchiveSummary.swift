@@ -11,6 +11,7 @@ public struct GameArchiveSummary: Sendable, Equatable {
         /// tells.
         case windowsProgram(String)
         case installer(String)
+        case consoleGame(ConsoleGameFile)
         case nestedArchive(String)
         case noGame
     }
@@ -38,6 +39,8 @@ public struct GameArchiveSummary: Sendable, Equatable {
             return nil
         case .installer(let name):
             return "Dentro hay un instalador de Windows («\(name)»), no el juego. Instálalo en un PC y añade aquí la carpeta del juego."
+        case .consoleGame(let file):
+            return file.explanation(inside: true)
         case .nestedArchive(let name):
             return "Dentro hay otro archivo comprimido («\(name)»). Descomprime este primero y abre después el de dentro."
         case .noGame:
@@ -98,6 +101,7 @@ public struct GameArchiveSummary: Sendable, Equatable {
             var games: [Found] = []
             var programs: [[String]] = []
             var archives: [[String]] = []
+            var consoleGames: [[String]] = []
             var descriptions: [String: [(name: String, index: Int)]] = [:]
             for (index, item) in items.enumerated() where item.kind != .directory && item.kind != .link {
                 guard let path = try? ZIPArchiveExtractor.safeComponents(item.name) else { continue }
@@ -112,6 +116,8 @@ public struct GameArchiveSummary: Sendable, Equatable {
                     programs.append(path)
                 } else if GameArchiveFormat.allCases.contains(where: { name.hasSuffix("." + $0.fileExtension) }) {
                     archives.append(path)
+                } else if ConsoleGameFile(name: name) != nil {
+                    consoleGames.append(path)
                 }
             }
             func isShallower(_ lhs: [String], _ rhs: [String]) -> Bool { lhs.count < rhs.count }
@@ -126,6 +132,9 @@ public struct GameArchiveSummary: Sendable, Equatable {
                     && name.range(of: "setup|instal", options: [.regularExpression, .caseInsensitive]) != nil
                 content = isInstaller ? .installer(name) : .windowsProgram(name)
                 rootFolderName = program.dropLast().last
+            } else if let name = consoleGames.min(by: isShallower)?.last, let file = ConsoleGameFile(name: name) {
+                // Only when nothing in there could be a PC game.
+                content = .consoleGame(file)
             } else if let archive = archives.min(by: isShallower), let name = archive.last {
                 content = .nestedArchive(name)
             }
@@ -182,7 +191,7 @@ extension GameArchiveSummary {
             let mayBeSameEngine = switch content {
             case .game(let engine): engine == game.engine
             case .windowsProgram: game.engine == .gameMaker8
-            case .installer, .nestedArchive, .noGame: false
+            case .installer, .consoleGame, .nestedArchive, .noGame: false
             }
             return mayBeSameEngine && game.names.contains { installed in
                 ownNames.contains { GameTitleMatcher.isSameGame($0, installed) }

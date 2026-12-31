@@ -1844,7 +1844,7 @@ final class IOSImportedGameLibrary: ObservableObject {
         // A downloaded .zip, .rar or .7z is extracted straight into staging;
         // everything after that (detection, identity, publication) is the
         // folder path.
-        let isArchive = GameArchiveFormat.isArchiveName(sourceURL)
+        let isArchive = IncomingGameFiles.recognizes(sourceURL)
         let baseName = sanitizedFolderName(
             isArchive ? sourceURL.deletingPathExtension().lastPathComponent : sourceURL.lastPathComponent
         )

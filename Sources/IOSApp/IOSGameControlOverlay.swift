@@ -8,8 +8,15 @@ enum IOSControlElementKind: String, Codable, CaseIterable, Sendable {
     case hostTurbo
     case joystick
     case directionalPad
+    case hostKeyboard
+    case hostMagnifier
 
     var isMovement: Bool { self == .joystick || self == .directionalPad }
+
+    /// FGplay's own keyboard and magnifier buttons. Like Pausa they stay on
+    /// screen while a controller hides the game's.
+    static let hostButtons: [Self] = [.hostKeyboard, .hostMagnifier]
+    var isHostButton: Bool { Self.hostButtons.contains(self) }
 }
 
 enum IOSMovementControlMode: String, Codable, CaseIterable, Identifiable, Sendable {
@@ -79,6 +86,9 @@ struct IOSControlElement: Identifiable, Codable, Equatable, Sendable {
     var buttonMode: IOSButtonMode?
     /// Width over height of a button wider than tall; nil for round ones.
     var aspect: Double?
+    /// A keyboard or magnifier button the player has not moved: FGplay finds
+    /// it a free place, also among buttons they arranged themselves.
+    var followsFGplay: Bool?
 
     init(
         id: UUID = UUID(),
@@ -141,6 +151,7 @@ struct IOSControlLayout: Codable, Equatable, Sendable {
         case elements
         case arrangement
         case placedByFGplay
+        case hostElements
     }
 
     init(
@@ -171,6 +182,7 @@ struct IOSControlLayout: Codable, Equatable, Sendable {
             forKey: .usesEightWayMovement
         )
         elements = try container.decode([IOSControlElement].self, forKey: .elements)
+            + ((try? container.decodeIfPresent([IOSControlElement].self, forKey: .hostElements)) ?? [])
         movementMode = try container.decodeIfPresent(
             IOSMovementControlMode.self,
             forKey: .movementMode
@@ -178,6 +190,22 @@ struct IOSControlLayout: Codable, Equatable, Sendable {
         arrangement = (try? container.decodeIfPresent(IOSControlArrangementMode.self, forKey: .arrangement))
             ?? .custom
         placedByFGplay = (try? container.decodeIfPresent(Bool.self, forKey: .placedByFGplay)) == true ? true : nil
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(schemaVersion, forKey: .schemaVersion)
+        try container.encodeIfPresent(appliedPresetRevision, forKey: .appliedPresetRevision)
+        try container.encode(variant, forKey: .variant)
+        try container.encode(usesEightWayMovement, forKey: .usesEightWayMovement)
+        try container.encode(movementMode, forKey: .movementMode)
+        try container.encode(arrangement, forKey: .arrangement)
+        try container.encodeIfPresent(placedByFGplay, forKey: .placedByFGplay)
+        try container.encode(elements.filter { !$0.kind.isHostButton }, forKey: .elements)
+        // Apart, and only once the player changed them: a version that does
+        // not know these buttons still reads the rest of the file.
+        let changed = elements.filter { $0.kind.isHostButton && $0 != Self.hostButton($0.kind) }
+        if !changed.isEmpty { try container.encode(changed, forKey: .hostElements) }
     }
 
     /// The game's touch controls. With a control plan (read from the game's
@@ -270,7 +298,18 @@ struct IOSControlLayout: Codable, Equatable, Sendable {
             value.elements.append(element)
             keys.insert(key)
         }
+        value.elements += elements.filter(\.kind.isHostButton)
         return value.keepingButtonModes(of: self).arrangedForNominalScreen()
+    }
+
+    /// With FGplay's keyboard and magnifier buttons that `previous` shows, as
+    /// they come and where FGplay puts them.
+    func showingHostButtons(of previous: Self) -> Self {
+        var value = self
+        for kind in IOSControlElementKind.hostButtons {
+            value.setHostButton(kind, visible: previous.has(kind))
+        }
+        return value
     }
 
     /// Each button switched to toggle in `previous` stays so here: found by
@@ -466,7 +505,7 @@ struct IOSControlLayout: Codable, Equatable, Sendable {
     var visibleElements: [IOSControlElement] {
         elements.filter { element in
             switch element.kind {
-            case .button, .hostTurbo:
+            case .button, .hostTurbo, .hostKeyboard, .hostMagnifier:
                 return true
             case .joystick:
                 return movementMode == .joystick || movementMode == .both
@@ -523,6 +562,7 @@ struct IOSControlLayout: Codable, Equatable, Sendable {
         var foundJoystick = false
         var foundPad = false
         var foundHostTurbo = false
+        var hostButtons: [IOSControlElement] = []
         value.elements = elements.compactMap { element in
             var normalizedElement = element
             normalizedElement.center = normalizedElement.center.clamped(for: variant)
@@ -537,6 +577,15 @@ struct IOSControlLayout: Codable, Equatable, Sendable {
                 foundHostTurbo = true
                 normalizedElement.key = nil
                 return normalizedElement
+            case .hostKeyboard, .hostMagnifier:
+                guard !hostButtons.contains(where: { $0.kind == normalizedElement.kind }) else { return nil }
+                normalizedElement.key = nil
+                if normalizedElement.followsFGplay == true {
+                    let factory = Self.hostButton(normalizedElement.kind)
+                    (normalizedElement.center, normalizedElement.size) = (factory.center, factory.size)
+                }
+                hostButtons.append(normalizedElement)
+                return nil
             case .joystick:
                 guard !foundJoystick else { return nil }
                 foundJoystick = true
@@ -565,7 +614,31 @@ struct IOSControlLayout: Codable, Equatable, Sendable {
                 template: template
             ))
         }
+        // Always last and in the same order, as they are read from the file.
+        value.elements += hostButtons.sorted { $0.kind == .hostKeyboard && $1.kind != .hostKeyboard }
         return value
+    }
+
+    func has(_ kind: IOSControlElementKind) -> Bool { elements.contains { $0.kind == kind } }
+
+    mutating func setHostButton(_ kind: IOSControlElementKind, visible: Bool) {
+        if !visible {
+            elements.removeAll { $0.kind == kind }
+        } else if !has(kind) {
+            elements.append(Self.hostButton(kind))
+        }
+    }
+
+    /// FGplay's keyboard or magnifier button as it comes: the size of Pausa,
+    /// wherever FGplay puts it.
+    static func hostButton(_ kind: IOSControlElementKind) -> IOSControlElement {
+        let isKeyboard = kind == .hostKeyboard
+        var element = IOSControlElement(
+            id: .stableControlID(isKeyboard ? "host.keyboard" : "host.magnifier"), kind: kind,
+            label: isKeyboard ? "Teclado" : "Lupa", center: .init(x: 0.5, y: 0.5),
+            size: IOSControlArranger.systemButton, opacity: 1)
+        element.followsFGplay = true
+        return element
     }
 
     var hasHostTurbo: Bool { elements.contains { $0.kind == .hostTurbo } }
@@ -732,6 +805,7 @@ final class IOSControlLayoutStore: ObservableObject {
 
     private let rootURL: URL
     private let legacyTurboEnabled: Bool
+    private let defaults: UserDefaults
     private var invalidStoredLayoutURL: URL?
 
     init(
@@ -740,8 +814,10 @@ final class IOSControlLayoutStore: ObservableObject {
         variant: IOSControlLayoutVariant = .current,
         rootURL: URL? = nil,
         legacyTurboEnabled: Bool = false,
-        plan: GameControlPlan? = nil
+        plan: GameControlPlan? = nil,
+        defaults: UserDefaults = .standard
     ) {
+        self.defaults = defaults
         self.gameID = gameID
         self.profile = profile
         self.variant = variant
@@ -763,7 +839,7 @@ final class IOSControlLayoutStore: ObservableObject {
             legacyTurboEnabled: legacyTurboEnabled,
             plan: plan
         )
-        layout = Self.showingFastForwardByDefault(loaded.layout, rootURL: self.rootURL)
+        layout = Self.showingOwnButtonsByDefault(loaded.layout, rootURL: self.rootURL, defaults: defaults)
         invalidStoredLayoutURL = loaded.invalidURL
         lastErrorMessage = loaded.errorMessage
     }
@@ -778,7 +854,7 @@ final class IOSControlLayoutStore: ObservableObject {
             legacyTurboEnabled: legacyTurboEnabled,
             plan: controlPlan
         )
-        layout = Self.showingFastForwardByDefault(loaded.layout, rootURL: rootURL)
+        layout = Self.showingOwnButtonsByDefault(loaded.layout, rootURL: rootURL, defaults: defaults)
         invalidStoredLayoutURL = loaded.invalidURL
         lastErrorMessage = loaded.errorMessage
     }
@@ -821,6 +897,54 @@ final class IOSControlLayoutStore: ObservableObject {
         var value = layout
         value.setHostTurboVisible(true)
         return value
+    }
+
+    // MARK: Keyboard and magnifier buttons
+
+    /// Button → layout variant → whether the player shows it.
+    private static let hostButtonsFileName = "host-buttons.json"
+
+    /// Whether the player chose to show this button in this game and screen
+    /// variant; nil while they have not touched it.
+    static func hostButtonChoice(_ kind: IOSControlElementKind, rootURL: URL, variant: IOSControlLayoutVariant) -> Bool? {
+        hostButtonChoices(rootURL: rootURL)[kind.rawValue]?[variant.rawValue]
+    }
+
+    private static func hostButtonChoices(rootURL: URL) -> [String: [String: Bool]] {
+        guard let data = try? Data(contentsOf: rootURL.appendingPathComponent(hostButtonsFileName)) else { return [:] }
+        return (try? JSONDecoder().decode([String: [String: Bool]].self, from: data)) ?? [:]
+    }
+
+    private func recordHostButtonChoice(_ kind: IOSControlElementKind, visible: Bool) {
+        var choices = Self.hostButtonChoices(rootURL: rootURL)
+        choices[kind.rawValue, default: [:]][variant.rawValue] = visible
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        guard let data = try? encoder.encode(choices) else { return }
+        try? IOSStorageCoordinator.writeIfChanged(data, to: rootURL.appendingPathComponent(Self.hostButtonsFileName))
+    }
+
+    /// Fast-forward, keyboard and magnifier are on screen unless the player
+    /// took them away here. The magnifier's switch used to be one for every
+    /// game: whoever turned it off then still has it off.
+    static func showingOwnButtonsByDefault(_ layout: IOSControlLayout, rootURL: URL,
+                                           defaults: UserDefaults = .standard) -> IOSControlLayout {
+        var value = showingFastForwardByDefault(layout, rootURL: rootURL)
+        for kind in IOSControlElementKind.hostButtons where !value.has(kind) {
+            let choice = ([layout.variant] + layout.variant.relatives).lazy
+                .compactMap { hostButtonChoice(kind, rootURL: rootURL, variant: $0) }.first
+            let before = kind == .hostMagnifier
+                ? defaults.object(forKey: IOSMagnifierPreferenceKey.showsButton) as? Bool : nil
+            value.setHostButton(kind, visible: choice ?? before ?? true)
+        }
+        return value
+    }
+
+    func setHostButton(_ kind: IOSControlElementKind, visible: Bool) throws {
+        recordHostButtonChoice(kind, visible: visible)
+        var updated = layout
+        updated.setHostButton(kind, visible: visible)
+        try save(updated)
     }
 
     // MARK: Control plan
@@ -1013,6 +1137,9 @@ final class IOSControlLayoutStore: ObservableObject {
     /// automatic layout makes it the player's own (custom).
     func save(_ newLayout: IOSControlLayout) throws {
         if newLayout.hasHostTurbo != layout.hasHostTurbo { recordFastForwardChoice(newLayout.hasHostTurbo) }
+        for kind in IOSControlElementKind.hostButtons where newLayout.has(kind) != layout.has(kind) {
+            recordHostButtonChoice(kind, visible: newLayout.has(kind))
+        }
         var value = newLayout
         if value.arrangement == .automatic,
            Self.buttonSignature(value) != Self.buttonSignature(layout) {
@@ -1032,7 +1159,7 @@ final class IOSControlLayoutStore: ObservableObject {
         if old.movementMode != new.movementMode { old.setMovementMode(new.movementMode) }
         let before = Dictionary(old.elements.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return new.elements.contains { element in
-            before[element.id].map { $0.center != element.center || $0.frameSize != element.frameSize } ?? false
+            element.followsFGplay != true && before[element.id].map { $0.center != element.center || $0.frameSize != element.frameSize } ?? false
         }
     }
 
@@ -1098,7 +1225,7 @@ final class IOSControlLayoutStore: ObservableObject {
     /// player switched to toggle stay so.
     func reset() throws {
         try persist(IOSControlLayout.preset(for: profile, variant: variant, includeHostTurbo: layout.hasHostTurbo,
-                                            plan: controlPlan).keepingButtonModes(of: layout))
+                                            plan: controlPlan).keepingButtonModes(of: layout).showingHostButtons(of: layout))
     }
 
     func storedLayout(for sourceVariant: IOSControlLayoutVariant) -> IOSControlLayout? {
@@ -1110,7 +1237,7 @@ final class IOSControlLayoutStore: ObservableObject {
             plan: controlPlan
         )
         guard loaded.invalidURL == nil else { return nil }
-        var value = Self.showingFastForwardByDefault(loaded.layout, rootURL: rootURL)
+        var value = Self.showingOwnButtonsByDefault(loaded.layout, rootURL: rootURL, defaults: defaults)
         value.variant = variant
         value.isPlacedByFGplay = false
         return value
@@ -1139,6 +1266,9 @@ struct IOSGameControlOverlay: View {
     @ObservedObject var layoutStore: IOSControlLayoutStore
     let isExiting: Bool
     let isInputEnabled: Bool
+    /// A menu is over the game or the app is not in front: whatever a finger
+    /// was holding goes up, and touches wait until the game goes on.
+    var isPaused = false
     let fastForwardSpeed: IOSFastForwardSpeed
     let fastForwardButtonMode: IOSButtonMode
     let isFastForwardActive: Bool
@@ -1146,8 +1276,9 @@ struct IOSGameControlOverlay: View {
     let onFastForwardPressedChanged: (Bool) -> Void
     let onFastForwardToggle: () -> Void
     let onClose: () -> Void
-    /// The magnifier's button, beside Pausa when it is shown.
-    var showsMagnifierButton = false
+    /// The keyboard and magnifier buttons.
+    var isKeyboardOn = false
+    var onKeyboard: () -> Void = {}
     var isMagnifierOn = false
     var onMagnifier: () -> Void = {}
     var reservedFrames: [CGRect] = []
@@ -1194,7 +1325,6 @@ struct IOSGameControlOverlay: View {
                         isPad: UIDevice.current.userInterfaceIdiom == .pad,
                         sensorHousing: sensorHousing,
                         framesGame: console != nil,
-                        hasMagnifierButton: showsMagnifierButton,
                         shape: screenShape
                     ),
                     pauseName: pauseName,
@@ -1205,10 +1335,13 @@ struct IOSGameControlOverlay: View {
                     ZStack {
                         ForEach(scene.elements) { element in
                             let frame = IOSControlPlacementResolver.frame(for: element, in: screen.size)
-                            control(for: element, on: ground(for: frame, in: scene), hasLegend: scene.fastForwardLegend != nil)
+                            let margin = scene.touchMargin(of: element)
+                            control(for: element, on: ground(for: frame, in: scene), hasLegend: scene.fastForwardLegend != nil,
+                                    margin: margin)
                                 .modifier(IOSControlRegionReporter(
                                     id: "control-\(element.id)",
                                     isActive: isInputEnabled && !hidesGameControls,
+                                    margin: margin,
                                     report: reportControlRegion
                                 ))
                                 .position(x: frame.midX, y: frame.midY)
@@ -1238,6 +1371,9 @@ struct IOSGameControlOverlay: View {
         }
     }
 
+    /// Whether the game's own controls press anything now.
+    private var takesTouches: Bool { isInputEnabled && !hidesGameControls && !isPaused }
+
     private var pauseName: String { isExiting ? "Saliendo…" : isGameRunning ? "Pausa" : "Salir" }
 
     @ViewBuilder
@@ -1262,20 +1398,24 @@ struct IOSGameControlOverlay: View {
                 .accessibilityHidden(true)
         }
 
-        if let frame = scene.magnifier {
-            let ground = ground(for: frame, in: scene)
-            Button(action: { noteActivity(); onMagnifier() }) {
-                FGConsoleIcon(icon: .iconMagnifier)
-            }
-            .buttonStyle(IOSConsoleSystemButtonStyle(ground: ground, face: isMagnifierOn ? .lit : .paper))
-            .disabled(!isInputEnabled || isExiting)
-            .accessibilityLabel(isMagnifierOn ? "Quitar lupa" : "Lupa")
-            .accessibilityIdentifier("ios-game-magnifier-button")
-            .modifier(IOSControlRegionReporter(id: "magnifier-button", report: reportControlRegion))
-            .opacity(systemOpacity(on: ground))
-            .position(x: frame.midX, y: frame.midY)
-            .animation(.easeInOut(duration: 0.35), value: areSystemButtonsDimmed)
+        // They stay while a controller hides the game's own buttons.
+        ForEach(scene.hostButtons) { element in
+            let frame = IOSControlPlacementResolver.frame(for: element, in: scene.container)
+            control(for: element, on: ground(for: frame, in: scene), hasLegend: false, margin: 0)
+                .modifier(IOSControlRegionReporter(id: "control-\(element.id)", report: reportControlRegion))
+                .position(x: frame.midX, y: frame.midY)
+                .animation(.easeInOut(duration: 0.35), value: areSystemButtonsDimmed)
         }
+    }
+
+    private func hostButton(_ element: IOSControlElement, icon: FGSprite, name: String, identifier: String, isOn: Bool,
+                            ground: IOSControlGround, action: @escaping () -> Void) -> some View {
+        Button(action: { noteActivity(); action() }) { FGConsoleIcon(icon: icon) }
+            .buttonStyle(IOSConsoleSystemButtonStyle(ground: ground, face: isOn ? .lit : .paper, side: element.size))
+            .disabled(!isInputEnabled || isExiting)
+            .accessibilityLabel(name)
+            .accessibilityIdentifier(identifier)
+            .opacity(systemOpacity(on: ground) * element.opacity)
     }
 
     private func systemOpacity(on ground: IOSControlGround) -> Double {
@@ -1322,12 +1462,13 @@ struct IOSGameControlOverlay: View {
     }
 
     @ViewBuilder
-    private func control(for element: IOSControlElement, on ground: IOSControlGround, hasLegend: Bool) -> some View {
+    private func control(for element: IOSControlElement, on ground: IOSControlGround, hasLegend: Bool,
+                         margin: CGFloat) -> some View {
         switch element.kind {
         case .button:
             if let key = element.key {
                 IOSKeyPressControl(element: element, key: key, router: router,
-                                   isEnabled: isInputEnabled && !hidesGameControls, ground: ground)
+                                   isEnabled: takesTouches, ground: ground)
             }
         case .hostTurbo:
             IOSFastForwardControl(
@@ -1336,6 +1477,7 @@ struct IOSGameControlOverlay: View {
                 buttonMode: fastForwardButtonMode,
                 isActive: isFastForwardActive,
                 isEnabled: isInputEnabled && !isExiting && isFastForwardAvailable,
+                isPaused: isPaused,
                 onPressedChanged: onFastForwardPressedChanged,
                 onToggle: onFastForwardToggle,
                 ground: ground,
@@ -1346,6 +1488,8 @@ struct IOSGameControlOverlay: View {
                 element: element,
                 eightWay: layoutStore.layout.usesEightWayMovement,
                 router: router,
+                isEnabled: takesTouches,
+                margin: margin,
                 ground: ground
             )
         case .directionalPad:
@@ -1353,8 +1497,16 @@ struct IOSGameControlOverlay: View {
                 element: element,
                 eightWay: layoutStore.layout.usesEightWayMovement,
                 router: router,
+                isEnabled: takesTouches,
+                margin: margin,
                 ground: ground
             )
+        case .hostKeyboard:
+            hostButton(element, icon: .iconKeys, name: isKeyboardOn ? "Ocultar teclado" : "Teclado",
+                       identifier: "ios-game-keyboard-button", isOn: isKeyboardOn, ground: ground, action: onKeyboard)
+        case .hostMagnifier:
+            hostButton(element, icon: .iconMagnifier, name: isMagnifierOn ? "Quitar lupa" : "Lupa",
+                       identifier: "ios-game-magnifier-button", isOn: isMagnifierOn, ground: ground, action: onMagnifier)
         }
     }
 }
@@ -1467,7 +1619,7 @@ enum IOSControlPlacementResolver {
                        y: min(max(preferred.y, minY), maxY))
     }
 
-    private static func nearestFreeCenter(
+    static func nearestFreeCenter(
         to preferred: CGPoint,
         size: CGSize,
         in container: CGSize,
@@ -1513,7 +1665,7 @@ enum IOSControlPlacementResolver {
     }
 }
 
-private extension CGRect {
+extension CGRect {
     var center: CGPoint { CGPoint(x: midX, y: midY) }
 }
 
@@ -1523,6 +1675,7 @@ private struct IOSFastForwardControl: View {
     let buttonMode: IOSButtonMode
     let isActive: Bool
     let isEnabled: Bool
+    var isPaused = false
     let onPressedChanged: (Bool) -> Void
     let onToggle: () -> Void
     var ground = IOSControlGround()
@@ -1546,24 +1699,21 @@ private struct IOSFastForwardControl: View {
                 }
                 .buttonStyle(.plain)
             } else {
-                label
-                    .contentShape(Circle())
-                    .gesture(
-                        DragGesture(minimumDistance: 0)
-                            .onChanged { _ in
-                                guard isEnabled, !isPressed else { return }
-                                isPressed = true
-                                onPressedChanged(true)
-                            }
-                            .onEnded { _ in release() }
-                    )
+                label.overlay {
+                    IOSTouchSurface(isEnabled: isEnabled && !isPaused, isRound: true) { event in
+                        guard event.phase != .up else { return release() }
+                        guard !isPressed else { return }
+                        isPressed = true
+                        onPressedChanged(true)
+                    }
+                }
             }
         }
         .opacity(isEnabled ? 1 : 0.45)
         .allowsHitTesting(isEnabled)
         .onDisappear(perform: release)
         .modifier(IOSReleaseOnFold(release: release))
-        .fgOnChange(of: isEnabled) { _, enabled in if !enabled { release() } }
+        .fgOnChange(of: isEnabled && !isPaused) { _, enabled in if !enabled { release() } }
         .accessibilityLabel(accessibilityName)
         .accessibilityValue(isActive ? "Activado, \(speed.title)" : "Desactivado")
         .accessibilityAddTraits(.isButton)
@@ -1704,12 +1854,16 @@ private struct IOSKeyPressControl: View {
                 skinnedBody(isLatched: isLatched)
             }
         }
-        .contentShape(isRound ? AnyShape(Circle()) : AnyShape(Rectangle()))
-        .gesture(
-            DragGesture(minimumDistance: 0)
-                .onChanged { _ in press() }
-                .onEnded { _ in release() }
-        )
+        .overlay {
+            IOSTouchSurface(isEnabled: isEnabled, isRound: isRound) { event in
+                switch event.phase {
+                case .down: press()
+                // Switched on and off by a new touch only.
+                case .moved: if !element.latches { press() }
+                case .up: release()
+                }
+            }
+        }
         .onDisappear(perform: releaseEverything)
         .modifier(IOSReleaseOnFold(release: release))
         .fgOnChange(of: isEnabled) { _, enabled in if !enabled { releaseEverything() } }
@@ -1818,191 +1972,169 @@ private struct IOSKeyPressControl: View {
 private struct IOSJoystickControl: View {
     let element: IOSControlElement
     let eightWay: Bool
-    @ObservedObject var router: IOSVirtualInputRouter
+    let router: IOSVirtualInputRouter
+    let isEnabled: Bool
+    /// How far round the drawing it still takes the thumb.
+    var margin: CGFloat = 0
     var ground = IOSControlGround()
     @EnvironmentObject private var appearance: AppAppearancePreferencesStore
 
     @State private var knobOffset: CGSize = .zero
-    @State private var activeKeys: Set<IOSInputKey> = []
+    @State private var held = IOSHeldDirections()
 
     var body: some View {
-        GeometryReader { proxy in
-            let opacity = element.opacity * appearance.preferences.touchControlOpacity
-            let skin = appearance.preferences.controlSkin
-            let stick = skin.stick
-            let artwork = skin.artwork
+        let opacity = element.opacity * appearance.preferences.touchControlOpacity
+        let skin = appearance.preferences.controlSkin
+        let stick = skin.stick
+        let artwork = skin.artwork
+        ZStack {
+            if skin == .fgplay {
+                FGConsoleStick(side: element.size, face: appearance.preferences.consoleFace(.paper), plastic: ground.plastic,
+                               offset: knobOffset)
+                    .opacity(appearance.preferences.consoleOpacity(element, on: ground))
+            } else {
+            if let base = artwork?.base {
+                Image(base)
+                    .resizable()
+                    .interpolation(artwork?.interpolation ?? .high)
+                    .scaledToFit()
+                    .opacity(max(0.45, opacity))
+            } else if artwork != nil {
+                // Illustrated skins without a base: a dark well for the cap.
+                Circle().fill(Color.black.opacity(0.35 * max(opacity, 0.6)))
+                Circle().strokeBorder(Color.white.opacity(0.55 * max(opacity, 0.6)), lineWidth: 2.5)
+                Circle().inset(by: element.size * 0.12)
+                    .strokeBorder(Color.white.opacity(0.18 * max(opacity, 0.6)), lineWidth: 1.5)
+            } else {
+            Circle()
+                .fill(skin == .round
+                    ? appearance.preferences.touchControlFillColor.color.opacity(opacity * 0.9)
+                    : stick.bottom.opacity(opacity * 0.6))
+            Circle().strokeBorder(stick.rim.opacity(0.85 * max(opacity, 0.5)),
+                                  lineWidth: appearance.preferences.contrast == .high ? stick.rimWidth + 1 : stick.rimWidth)
+            if skin == .round {
+                Circle().inset(by: 2.5).strokeBorder(
+                    appearance.preferences.touchControlColor.color.opacity(0.45 * max(opacity, 0.5)),
+                    lineWidth: 1
+                )
+            }
+            }
+            // Thumb stick: a cap in the skin's colours with a light top,
+            // or the skin's own cap.
             ZStack {
-                if skin == .fgplay {
-                    FGConsoleStick(side: element.size, face: appearance.preferences.consoleFace(.paper), plastic: ground.plastic,
-                                   offset: knobOffset)
-                        .opacity(appearance.preferences.consoleOpacity(element, on: ground))
-                } else {
-                if let base = artwork?.base {
-                    Image(base)
+                if let artwork, artwork.base == nil || artwork.knob != nil {
+                    Image(artwork.knob ?? artwork.faces[0])
                         .resizable()
-                        .interpolation(artwork?.interpolation ?? .high)
+                        .interpolation(artwork.interpolation)
                         .scaledToFit()
-                        .opacity(max(0.45, opacity))
-                } else if artwork != nil {
-                    // Illustrated skins without a base: a dark well for the cap.
-                    Circle().fill(Color.black.opacity(0.35 * max(opacity, 0.6)))
-                    Circle().strokeBorder(Color.white.opacity(0.55 * max(opacity, 0.6)), lineWidth: 2.5)
-                    Circle().inset(by: element.size * 0.12)
-                        .strokeBorder(Color.white.opacity(0.18 * max(opacity, 0.6)), lineWidth: 1.5)
+                } else if artwork == nil {
+                Circle().fill(LinearGradient(colors: [stick.top, stick.bottom], startPoint: .top, endPoint: .bottom))
+                Circle().inset(by: 4)
+                    .fill(LinearGradient(colors: [.white.opacity(stick.gloss + 0.1), .clear], startPoint: .top, endPoint: .center))
+                Circle().strokeBorder(stick.rim, lineWidth: 3)
+                    .shadow(color: stick.glow ?? .clear, radius: stick.glow == nil ? 0 : 6)
                 } else {
-                Circle()
-                    .fill(skin == .round
-                        ? appearance.preferences.touchControlFillColor.color.opacity(opacity * 0.9)
-                        : stick.bottom.opacity(opacity * 0.6))
-                Circle().strokeBorder(stick.rim.opacity(0.85 * max(opacity, 0.5)),
-                                      lineWidth: appearance.preferences.contrast == .high ? stick.rimWidth + 1 : stick.rimWidth)
-                if skin == .round {
-                    Circle().inset(by: 2.5).strokeBorder(
-                        appearance.preferences.touchControlColor.color.opacity(0.45 * max(opacity, 0.5)),
-                        lineWidth: 1
-                    )
-                }
-                }
-                // Thumb stick: a cap in the skin's colours with a light top,
-                // or the skin's own cap.
-                ZStack {
-                    if let artwork, artwork.base == nil || artwork.knob != nil {
-                        Image(artwork.knob ?? artwork.faces[0])
-                            .resizable()
-                            .interpolation(artwork.interpolation)
-                            .scaledToFit()
-                    } else if artwork == nil {
-                    Circle().fill(LinearGradient(colors: [stick.top, stick.bottom], startPoint: .top, endPoint: .bottom))
-                    Circle().inset(by: 4)
-                        .fill(LinearGradient(colors: [.white.opacity(stick.gloss + 0.1), .clear], startPoint: .top, endPoint: .center))
-                    Circle().strokeBorder(stick.rim, lineWidth: 3)
-                        .shadow(color: stick.glow ?? .clear, radius: stick.glow == nil ? 0 : 6)
-                    } else {
-                        // The base picture already shows a cap: a soft knob marks the thumb.
-                        Circle().fill(.white.opacity(0.28))
-                        Circle().strokeBorder(.white.opacity(0.7), lineWidth: 2)
-                    }
-                }
-                .opacity(max(0.55, opacity))
-                .frame(width: element.size * 0.42, height: element.size * 0.42)
-                .offset(knobOffset)
+                    // The base picture already shows a cap: a soft knob marks the thumb.
+                    Circle().fill(.white.opacity(0.28))
+                    Circle().strokeBorder(.white.opacity(0.7), lineWidth: 2)
                 }
             }
-            .contentShape(Circle())
-            .gesture(
-                DragGesture(minimumDistance: 0, coordinateSpace: .local)
-                    .onChanged { value in
-                        update(location: value.location, size: proxy.size)
-                    }
-                    .onEnded { _ in releaseAll() }
-            )
+            .opacity(max(0.55, opacity))
+            .frame(width: element.size * 0.42, height: element.size * 0.42)
+            .offset(knobOffset)
+            }
         }
         .frame(width: element.size, height: element.size)
-        .onDisappear(perform: releaseAll)
-        .modifier(IOSReleaseOnFold(release: releaseAll))
+        .overlay {
+            IOSTouchSurface(isEnabled: isEnabled, margin: margin) { event in
+                event.phase == .up ? letGo() : steer(event.location)
+            }
+            .padding(-margin)
+        }
+        .onDisappear(perform: letGo)
+        .modifier(IOSReleaseOnFold(release: letGo))
+        .fgOnChange(of: isEnabled) { _, enabled in if !enabled { letGo() } }
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel("Joystick de movimiento")
         .accessibilityIdentifier("ios-movement-joystick")
     }
 
-    private func update(location: CGPoint, size: CGSize) {
-        let center = CGPoint(x: size.width / 2, y: size.height / 2)
-        let dx = location.x - center.x
-        let dy = location.y - center.y
+    private func steer(_ location: CGPoint) {
+        let dx = location.x - element.size / 2
+        let dy = location.y - element.size / 2
         let maxDistance = element.size * 0.29
         let distance = max(hypot(dx, dy), 0.001)
         let scale = min(1, maxDistance / distance)
         knobOffset = CGSize(width: dx * scale, height: dy * scale)
-        let keys = IOSDigitalDirectionResolver.keys(
+        held.hold(IOSDigitalDirectionResolver.keys(
             location: location,
-            size: size,
+            size: element.frameSize,
             deadZoneFraction: 0.22,
-            eightWay: eightWay
-        )
-        apply(keys)
+            eightWay: eightWay,
+            holding: held.keys
+        ), through: router, source: element.id.uuidString)
     }
 
-    private func apply(_ keys: Set<IOSInputKey>) {
-        for key in activeKeys.subtracting(keys) {
-            router.setPressed(false, key: key, sourceID: sourceID(for: key))
-        }
-        for key in keys.subtracting(activeKeys) {
-            router.setPressed(true, key: key, sourceID: sourceID(for: key))
-        }
-        activeKeys = keys
-    }
-
-    private func releaseAll() {
-        apply([])
+    private func letGo() {
+        held.hold([], through: router, source: element.id.uuidString)
         knobOffset = .zero
-    }
-
-    private func sourceID(for key: IOSInputKey) -> String {
-        "\(element.id.uuidString)-\(key.rawValue)"
     }
 }
 
 private struct IOSContinuousDirectionalPad: View {
     let element: IOSControlElement
     let eightWay: Bool
-    @ObservedObject var router: IOSVirtualInputRouter
+    let router: IOSVirtualInputRouter
+    let isEnabled: Bool
+    /// How far round the drawing it still takes the thumb.
+    var margin: CGFloat = 0
     var ground = IOSControlGround()
     @EnvironmentObject private var appearance: AppAppearancePreferencesStore
 
-    @State private var activeKeys: Set<IOSInputKey> = []
+    @State private var held = IOSHeldDirections()
 
     var body: some View {
-        GeometryReader { proxy in
-            ZStack {
-                if appearance.preferences.controlSkin == .fgplay {
-                    FGConsoleCross(side: element.size, face: appearance.preferences.consoleFace(.dark), plastic: ground.plastic,
-                                   held: Set(activeKeys.compactMap(\.consoleDirection)))
-                        .opacity(appearance.preferences.consoleOpacity(element, on: ground))
-                } else {
-                Circle()
-                    .fill(appearance.preferences.touchControlFillColor.color.opacity(
-                        element.opacity * appearance.preferences.touchControlOpacity * 0.55
-                    ))
-                FGDpadView(
-                    activeKeys: activeKeys,
-                    opacity: max(0.45, element.opacity * appearance.preferences.touchControlOpacity),
-                    skin: appearance.preferences.controlSkin
-                )
-                .padding(element.size * 0.08)
-                }
-            }
-            .contentShape(Circle())
-            .gesture(
-                DragGesture(minimumDistance: 0, coordinateSpace: .local)
-                    .onChanged { value in
-                        apply(IOSDigitalDirectionResolver.keys(
-                            location: value.location,
-                            size: proxy.size,
-                            deadZoneFraction: 0.12,
-                            eightWay: eightWay
-                        ))
-                    }
-                    .onEnded { _ in apply([]) }
+        ZStack {
+            if appearance.preferences.controlSkin == .fgplay {
+                FGConsoleCross(side: element.size, face: appearance.preferences.consoleFace(.dark), plastic: ground.plastic,
+                               held: Set(held.keys.compactMap(\.consoleDirection)))
+                    .opacity(appearance.preferences.consoleOpacity(element, on: ground))
+            } else {
+            Circle()
+                .fill(appearance.preferences.touchControlFillColor.color.opacity(
+                    element.opacity * appearance.preferences.touchControlOpacity * 0.55
+                ))
+            FGDpadView(
+                activeKeys: held.keys,
+                opacity: max(0.45, element.opacity * appearance.preferences.touchControlOpacity),
+                skin: appearance.preferences.controlSkin
             )
+            .padding(element.size * 0.08)
+            }
         }
         .frame(width: element.size, height: element.size)
-        .onDisappear { apply([]) }
-        .modifier(IOSReleaseOnFold(release: { apply([]) }))
+        .overlay {
+            IOSTouchSurface(isEnabled: isEnabled, margin: margin) { event in
+                hold(event.phase == .up ? [] : IOSDigitalDirectionResolver.keys(
+                    location: event.location,
+                    size: element.frameSize,
+                    deadZoneFraction: 0.12,
+                    eightWay: eightWay,
+                    holding: held.keys
+                ))
+            }
+            .padding(-margin)
+        }
+        .onDisappear { hold([]) }
+        .modifier(IOSReleaseOnFold(release: { hold([]) }))
+        .fgOnChange(of: isEnabled) { _, enabled in if !enabled { hold([]) } }
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel("Cruceta continua")
         .accessibilityIdentifier("ios-movement-dpad")
     }
 
-    private func apply(_ keys: Set<IOSInputKey>) {
-        for key in activeKeys.subtracting(keys) {
-            router.setPressed(false, key: key, sourceID: sourceID(for: key))
-        }
-        for key in keys.subtracting(activeKeys) {
-            router.setPressed(true, key: key, sourceID: sourceID(for: key))
-        }
-        activeKeys = keys
-    }
-
-    private func sourceID(for key: IOSInputKey) -> String {
-        "\(element.id.uuidString)-\(key.rawValue)"
+    private func hold(_ keys: Set<IOSInputKey>) {
+        held.hold(keys, through: router, source: element.id.uuidString)
     }
 }
 
@@ -2179,6 +2311,13 @@ struct IOSGameplaySettingsView: View {
                         "ios-direct-touch-status"
                     )
                     FGNote("Un dedo mueve, pulsa y arrastra como el botón izquierdo del ratón. Los controles en pantalla tienen prioridad.")
+                    FGToggleRow(
+                        title: "Botón de teclado en pantalla",
+                        systemImage: "keyboard.fill",
+                        tint: FG.sun,
+                        isOn: hostButtonBinding(.hostKeyboard)
+                    )
+                    .accessibilityIdentifier("ios-keyboard-button-visible")
                     FGChoiceRow(
                         title: "Movimiento",
                         systemImage: "dpad.fill",
@@ -2222,7 +2361,7 @@ struct IOSGameplaySettingsView: View {
                         ? "Los botones quedan a los lados de la imagen (abajo en vertical); si no caben, la imagen se reduce un poco."
                         : "Los botones se dibujan encima de la imagen, que ocupa toda la pantalla.")
                     if isGameMaker {
-                        FGNote("«Teclado», en el menú de pausa, abre el teclado del sistema con una barra de teclas extra (Esc, Tab, F1–F12, Ctrl, Alt…). Los teclados físicos funcionan siempre.")
+                        FGNote("El botón de teclado, en pantalla o en el menú de pausa, abre el teclado del sistema con una barra de teclas extra (Esc, Tab, F1–F12, Ctrl, Alt…). Los teclados físicos funcionan siempre.")
                     }
                     if let message = layoutStore.lastErrorMessage {
                         errorNote(message)
@@ -2396,7 +2535,7 @@ struct IOSGameplaySettingsView: View {
                     }
                 }
 
-                IOSMagnifierSettingsSection()
+                IOSMagnifierSettingsSection(showsButton: hostButtonBinding(.hostMagnifier))
 
                 FGSection {
                     FGNavigationRow(
@@ -2460,6 +2599,16 @@ struct IOSGameplaySettingsView: View {
             Text(errorMessage ?? "")
         }
 
+    }
+
+    private func hostButtonBinding(_ kind: IOSControlElementKind) -> Binding<Bool> {
+        Binding(
+            get: { layoutStore.layout.has(kind) },
+            set: { visible in
+                do { try layoutStore.setHostButton(kind, visible: visible) }
+                catch { errorMessage = error.localizedDescription }
+            }
+        )
     }
 
     private var isGameMaker: Bool { game.engine == .gameMaker8 }
@@ -2902,8 +3051,8 @@ struct IOSControlLayoutEditorView: View {
     @StateObject private var idleRouter = IOSVirtualInputRouter()
     @AppStorage(FGplayDeveloperMode.storageKey) private var developerMode = false
     @AppStorage(IOSFastForwardPreferenceKey.speed) private var fastForwardSpeed = IOSFastForwardSpeed.x2
-    @AppStorage(IOSMagnifierPreferenceKey.showsButton) private var showsMagnifierButton =
-        IOSMagnifierPreferenceKey.showsButtonByDefault
+    /// Where the keyboard and magnifier buttons nobody moved are drawn.
+    @State private var hostButtonCenters: [UUID: IOSNormalizedPoint] = [:]
 
     init(
         game: IOSImportedGame,
@@ -2981,7 +3130,6 @@ struct IOSControlLayoutEditorView: View {
             isPad: UIDevice.current.userInterfaceIdiom == .pad,
             sensorHousing: sensorHousing,
             framesGame: console != nil,
-            hasMagnifierButton: showsMagnifierButton,
             shape: screenShape
         )
     }
@@ -3030,14 +3178,12 @@ struct IOSControlLayoutEditorView: View {
                         .allowsHitTesting(false)
                 }
 
-                // The console's own buttons stay where they are.
+                // Pausa makes way for the buttons and is always there.
                 IOSConsoleSystemPicture(icon: .iconPause)
+                    .opacity(0.45)
                     .position(x: scene.pause.midX, y: scene.pause.midY)
-                if let magnifier = scene.magnifier {
-                    IOSConsoleSystemPicture(icon: .iconMagnifier).position(x: magnifier.midX, y: magnifier.midY)
-                }
 
-                ForEach(scene.elements) { element in
+                ForEach(scene.elements + scene.hostButtons) { element in
                     editorControl(element, in: proxy.size)
                         .position(
                             x: proxy.size.width * element.center.x,
@@ -3066,6 +3212,9 @@ struct IOSControlLayoutEditorView: View {
                 }
             }
             .coordinateSpace(name: "control-editor-canvas")
+            .fgOnChange(of: Dictionary(uniqueKeysWithValues: scene.hostButtons.map { ($0.id, $0.center) }), initial: true) { _, centers in
+                hostButtonCenters = centers
+            }
             .onAppear { placeAutomaticLayout(proxy, unsafeStrips: unsafeStrips) }
             .fgOnChange(of: arrangementContext(proxy, unsafeStrips: unsafeStrips)) { _, _ in
                 placeAutomaticLayout(proxy, unsafeStrips: unsafeStrips)
@@ -3100,6 +3249,10 @@ struct IOSControlLayoutEditorView: View {
             Button("Botón") { addElement(.button) }
             Button("Avance rápido") { addElement(.hostTurbo) }
                 .disabled(draft.hasHostTurbo)
+            Button("Teclado") { addElement(.hostKeyboard) }
+                .disabled(draft.has(.hostKeyboard))
+            Button("Lupa") { addElement(.hostMagnifier) }
+                .disabled(draft.has(.hostMagnifier))
             Button("Joystick") { addElement(.joystick) }
                 .disabled(draft.elements.contains { $0.kind == .joystick })
             Button("Cruceta continua") { addElement(.directionalPad) }
@@ -3162,6 +3315,7 @@ struct IOSControlLayoutEditorView: View {
                     draft = IOSControlLayout.preset(for: game.profile, variant: layoutStore.variant,
                                                     includeHostTurbo: draft.hasHostTurbo, plan: layoutStore.controlPlan)
                         .keepingButtonModes(of: draft)
+                        .showingHostButtons(of: draft)
                     didPlaceAutomaticLayout = false
                     hasManualChanges = false
                     selectedID = nil
@@ -3237,9 +3391,12 @@ struct IOSControlLayoutEditorView: View {
             IOSFastForwardControl(element: element, speed: fastForwardSpeed, buttonMode: .hold, isActive: false, isEnabled: true,
                                   onPressedChanged: { _ in }, onToggle: {}, ground: ground)
         case .joystick:
-            IOSJoystickControl(element: element, eightWay: false, router: idleRouter, ground: ground)
+            IOSJoystickControl(element: element, eightWay: false, router: idleRouter, isEnabled: false, ground: ground)
         case .directionalPad:
-            IOSContinuousDirectionalPad(element: element, eightWay: false, router: idleRouter, ground: ground)
+            IOSContinuousDirectionalPad(element: element, eightWay: false, router: idleRouter, isEnabled: false, ground: ground)
+        case .hostKeyboard, .hostMagnifier:
+            IOSConsoleSystemPicture(icon: element.kind == .hostKeyboard ? .iconKeys : .iconMagnifier, side: element.size)
+                .opacity(element.opacity)
         }
     }
 
@@ -3262,7 +3419,9 @@ struct IOSControlLayoutEditorView: View {
         if let element = draft.elements.first(where: { $0.id == id }) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
-                    if !element.kind.isMovement {
+                    if element.kind.isHostButton {
+                        Text(element.label).fgText(.body, bold: true)
+                    } else if !element.kind.isMovement {
                         // Fast-forward shows its arrows until it has a name.
                         TextField("Nombre", text: binding(for: id, keyPath: \.label, fallback: element.label),
                                   prompt: Text(element.kind == .hostTurbo ? "Avance rápido" : "Nombre").foregroundColor(FG.ink.opacity(0.45)))
@@ -3325,7 +3484,7 @@ struct IOSControlLayoutEditorView: View {
                 }
                 // Icons are typed as SF Symbol names, which only
                 // developers know; players use the label instead.
-                if developerMode, !element.kind.isMovement {
+                if developerMode, element.kind == .button || element.kind == .hostTurbo {
                     TextField("SF Symbol", text: iconBinding(for: id)).textFieldStyle(.roundedBorder)
                 }
                 inspectorSlider("Tamaño", id: id, keyPath: \.size, fallback: element.size, range: 44...220)
@@ -3346,6 +3505,14 @@ struct IOSControlLayoutEditorView: View {
 
     private func addElement(_ kind: IOSControlElementKind) {
         if kind == .hostTurbo, draft.hasHostTurbo { return }
+        if kind.isHostButton {
+            guard !draft.has(kind) else { return }
+            // Nothing else moves: an automatic layout stays so.
+            pushUndo(movesControls: false)
+            draft.setHostButton(kind, visible: true)
+            selectedID = IOSControlLayout.hostButton(kind).id
+            return
+        }
         if kind == .joystick,
            draft.elements.contains(where: { $0.kind == .joystick }) { return }
         if kind == .directionalPad,
@@ -3377,6 +3544,8 @@ struct IOSControlLayoutEditorView: View {
                 center: .init(x: 0.25, y: 0.55),
                 size: 150
             )
+        case .hostKeyboard, .hostMagnifier:
+            element = IOSControlLayout.hostButton(kind)
         }
         draft.elements.append(element)
         if kind == .joystick {
@@ -3403,7 +3572,7 @@ struct IOSControlLayoutEditorView: View {
     private func deleteElement(_ id: UUID) {
         guard let element = draft.elements.first(where: { $0.id == id }) else { return }
         if element.kind.isMovement, draft.movementMode != .both { return }
-        pushUndo()
+        pushUndo(movesControls: !element.kind.isHostButton)
         draft.elements.removeAll { $0.id == id }
         if element.kind == .joystick { draft.movementMode = .directionalPad }
         if element.kind == .directionalPad { draft.movementMode = .joystick }
@@ -3417,6 +3586,7 @@ struct IOSControlLayoutEditorView: View {
             x: location.x / max(canvas.width, 1),
             y: location.y / max(canvas.height, 1)
         ).clamped(for: draft.variant)
+        draft.elements[index].followsFGplay = nil
         selectedID = id
     }
 
@@ -3453,7 +3623,13 @@ struct IOSControlLayoutEditorView: View {
             set: { value in
                 guard let index = draft.elements.firstIndex(where: { $0.id == id }),
                       draft.elements[index][keyPath: keyPath] != value else { return }
-                pushUndo()
+                // Fading the keyboard or the magnifier button moves nothing.
+                pushUndo(movesControls: keyPath != \IOSControlElement.opacity || !draft.elements[index].kind.isHostButton)
+                // Another size is the player's: from here on it stays put.
+                if keyPath == \IOSControlElement.size, draft.elements[index].followsFGplay == true {
+                    if let center = hostButtonCenters[id] { draft.elements[index].center = center }
+                    draft.elements[index].followsFGplay = nil
+                }
                 draft.elements[index][keyPath: keyPath] = value
             }
         )
@@ -3555,11 +3731,13 @@ private struct IOSInputKeyPickerView: View {
     }
 }
 
-/// Publishes a control's window frame to the game view underneath, so touches
-/// on it reach SwiftUI instead of the game's UIKit view.
+/// Publishes where a control takes touches, in window points, to the game
+/// view underneath, so they reach SwiftUI instead of the game's UIKit view.
 struct IOSControlRegionReporter: ViewModifier {
     let id: String
     var isActive = true
+    /// How far outside its drawing the control takes them.
+    var margin: CGFloat = 0
     let report: (String, CGRect?) -> Void
     @State private var frame: CGRect?
 
@@ -3567,11 +3745,14 @@ struct IOSControlRegionReporter: ViewModifier {
         content
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { newFrame in
                 frame = newFrame
-                report(id, isActive ? newFrame : nil)
+                publish(newFrame, isActive: isActive, margin: margin)
             }
-            .fgOnChange(of: isActive) { _, active in
-                report(id, active ? frame : nil)
-            }
+            .fgOnChange(of: isActive) { _, isActive in publish(frame, isActive: isActive, margin: margin) }
+            .fgOnChange(of: margin) { _, margin in publish(frame, isActive: isActive, margin: margin) }
             .onDisappear { report(id, nil) }
+    }
+
+    private func publish(_ frame: CGRect?, isActive: Bool, margin: CGFloat) {
+        report(id, isActive ? frame?.insetBy(dx: -margin, dy: -margin) : nil)
     }
 }

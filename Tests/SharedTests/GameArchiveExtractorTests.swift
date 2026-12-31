@@ -497,6 +497,65 @@ final class GameArchiveExtractorTests: XCTestCase {
         XCTAssertNil(program.problem)
     }
 
+    func testSummarySaysWhichConsoleAGameIsFor() throws {
+        func content(_ names: [String], _ kind: ArchiveFixture.Kind = .zip) throws -> GameArchiveSummary {
+            var fixture = ArchiveFixture()
+            for name in names { fixture.add(name, "x") }
+            return try GameArchiveSummary.read(try write(fixture, kind))
+        }
+        for (name, console) in [("Aventura.NDS", "Nintendo DS"), ("a/Aventura (Es).gba", "Game Boy Advance"), ("Aventura.gb", "Game Boy"),
+                                ("Aventura.gbc", "Game Boy Color"), ("Aventura.3ds", "Nintendo 3DS"), ("Aventura.cia", "Nintendo 3DS"),
+                                ("Aventura.nes", "NES"), ("Aventura.sfc", "Super Nintendo"), ("Aventura.smc", "Super Nintendo"),
+                                ("Aventura.n64", "Nintendo 64"), ("Aventura.z64", "Nintendo 64")] {
+            let summary = try content(["LEEME.txt", name, "extras.zip"])
+            XCTAssertEqual(summary.content, .consoleGame(try XCTUnwrap(ConsoleGameFile(name: (name as NSString).lastPathComponent))), name)
+            let problem = try XCTUnwrap(summary.problem)
+            XCTAssertTrue(problem.contains("un juego de \(console) («\((name as NSString).lastPathComponent)»)"), problem)
+            XCTAssertTrue(problem.contains("juegos de PC"), problem)
+        }
+        XCTAssertNotNil(try content(["Aventura.nds"], .rar4).problem?.range(of: "Nintendo DS"))
+
+        // A PC game may bring one along: it is still a PC game.
+        XCTAssertEqual(try content(["Juego/Data/Scripts.rxdata", "Juego/Extra/Aventura.gba", "Aventura.gba"]).content, .game(.rgssXP))
+        XCTAssertEqual(try content(["Juego/www/js/rpg_core.js", "Aventura.nds"]).content, .game(.rmmv))
+        XCTAssertEqual(try content(["Juego/Juego.exe", "Aventura.nds"]).content, .windowsProgram("Juego.exe"))
+        XCTAssertNil(try content(["Juego/Juego.exe", "Aventura.nds"]).problem)
+        // Neither what a Mac adds beside a file nor other names are games.
+        XCTAssertEqual(try content(["__MACOSX/._Aventura.nds", "notas.md", "disco.iso"]).content, .noGame)
+    }
+
+    func testAConsoleGameOnItsOwnIsExplained() throws {
+        let url = workspace.appendingPathComponent("Aventura.nds")
+        try Data([0x41, 0x56, 0x45, 0x4E, 0x54, 0x55, 0x52, 0x41]).write(to: url)
+        XCTAssertThrowsError(try GameArchiveSummary.read(url)) { error in
+            XCTAssertEqual(error.localizedDescription,
+                           "Es un juego de Nintendo DS. FGplay abre juegos de PC hechos con RPG Maker o GameMaker 8, no juegos de consola.")
+        }
+        // The name of a folder says nothing.
+        let folder = workspace.appendingPathComponent("Mi juego.gba", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        XCTAssertNil(ConsoleGameFile(url: folder))
+        XCTAssertFalse(IncomingGameFiles.recognizes(folder))
+        XCTAssertTrue(IncomingGameFiles.recognizes(url))
+    }
+
+    func testAFolderWithOnlyAConsoleGameIsExplained() throws {
+        let folder = workspace.appendingPathComponent("Descargas", isDirectory: true)
+        let inner = folder.appendingPathComponent("Aventura", isDirectory: true)
+        try FileManager.default.createDirectory(at: inner, withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: inner.appendingPathComponent("Aventura.gba"))
+        XCTAssertThrowsError(try EngineDetector.detectGame(in: folder)) { error in
+            XCTAssertTrue(error.localizedDescription.contains("Game Boy Advance («Aventura.gba»)"), error.localizedDescription)
+        }
+        // With a PC game beside it, the PC game is what counts.
+        let game = folder.appendingPathComponent("Juego/Data", isDirectory: true)
+        try FileManager.default.createDirectory(at: game, withIntermediateDirectories: true)
+        try Data("[Game]\r\nLibrary=RGSS104E.dll\r\nScripts=Data\\Scripts.rxdata\r\n".utf8)
+            .write(to: folder.appendingPathComponent("Juego/Game.ini"))
+        try Data("x".utf8).write(to: game.appendingPathComponent("Scripts.rxdata"))
+        XCTAssertEqual(try EngineDetector.detectGame(in: folder).engine, .rgssXP)
+    }
+
     func testRecognisesTheSameGameInAnotherVersion() {
         let same = [
             ("Pokemon Z V2.18", "Pokémon Z v2.20"), ("Reborn-19.5.0-windows", "Reborn 19.6"),

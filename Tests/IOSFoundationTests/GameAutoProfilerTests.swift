@@ -277,6 +277,38 @@ final class GameAutoProfilerTests: XCTestCase {
         XCTAssertNil(GameLaunchFailureClassifier.advice(for: "SyntaxError", plan: plan, reachedFirstFrame: false))
     }
 
+    /// Ruby 1.8 gives every object an `id`; later Rubies do not, and a modern
+    /// game asks for it to tell a data entry from its identifier.
+    func testOnlyAGameWhoseOwnRubyIs18KeepsObjectID() throws {
+        let old = Data("MZ mkxp-z /lib/ruby/1.8/i386-mingw32".utf8)
+        let middle = Data("MZ mkxp-z /lib/ruby/1.9.1/i386-mingw32".utf8)
+        let plain = Data("MZ mkxp-z".utf8)
+        let library = "x64-msvcrt-ruby310.dll"
+        let v21 = ("Settings", "module Essentials\n  VERSION = \"21.1\"\nend")
+        let v17 = ("Settings", "ESSENTIALSVERSION = \"17.2\"")
+        let cases: [(name: String, script: (String, String), files: [String: Data], keepsID: Bool)] = [
+            ("rgss", ("Main", "p 1"), [:], true),
+            ("essentials 17", v17, ["mkxp.json": Data("{}".utf8)], true),
+            ("bundled ruby 3", ("Main", "p 1"), [library: Data(), "Game.exe": plain], false),
+            ("essentials 21 alone", v21, [:], false),
+            ("mkxp-z 1.8", ("Main", "p 1"), ["Game.exe": old], true),
+            ("mkxp-z 1.8 beside a ruby 3 library", ("Main", "p 1"), [library: Data(), "Game.exe": old], true),
+            ("mkxp-z 1.9", ("Main", "p 1"), ["Game.exe": middle], false),
+            ("mkxp-z of unknown ruby", ("Main", "p 1"), ["Game.exe": plain], true)
+        ]
+        for item in cases {
+            let root = workspace.appendingPathComponent(item.name, isDirectory: true)
+            try RGSSFixtureBuilder.makeGame(at: root, ini: xpINI, scripts: [item.script], extraFiles: item.files)
+            let detected = try EngineDetector.detectGame(at: root)
+            let plan = GameLaunchPlan(recipe: try GamePreparationResolver.resolve(detected: detected, rootURL: root),
+                                      autoProfile: GameAutoProfiler.profile(detected))
+            XCTAssertEqual(plan.objectsHaveID, item.keepsID, item.name)
+            XCTAssertTrue(plan.launchFlagsFileContents.contains("objectID=\(item.keepsID ? 1 : 0)\n"), item.name)
+        }
+        let unread = GameLaunchPlan(recipe: GameRuntimeRecipe(.pokemonTitan), autoProfile: nil)
+        XCTAssertTrue(unread.launchFlagsFileContents.contains("objectID=1\n"))
+    }
+
     /// Golden guard: automatic preparation must never change a known game.
     func testKnownProfilesKeepTheirExactLaunchSettings() {
         let modernEssentials = GameAutoProfile.syntheticForTests(essentialsVersion: "21.1", ruby: .ruby30)

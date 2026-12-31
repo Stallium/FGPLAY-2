@@ -80,6 +80,7 @@ public enum EngineDetector {
         var queue: [(URL, Int)] = [(root, 0)]
         var candidates: [DetectedGame] = []
         var firstFailure: Error?
+        var consoleGame: ConsoleGameFile?
         var inspected = 0
         let resourceDirectories: Set<String> = [
             "audio", "graphics", "data", "fonts", "pbs", "saves", "savedata",
@@ -118,6 +119,8 @@ public enum EngineDetector {
                 let attributes = try child.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
                 if attributes.isDirectory == true, attributes.isSymbolicLink != true {
                     queue.append((child, depth + 1))
+                } else if consoleGame == nil, attributes.isDirectory != true {
+                    consoleGame = ConsoleGameFile(name: child.lastPathComponent)
                 }
             }
         }
@@ -125,6 +128,7 @@ public enum EngineDetector {
             throw detectionError("La carpeta contiene varios juegos compatibles. Selecciona la carpeta del juego que quieres importar.")
         }
         if let game = candidates.first { return game }
+        if let consoleGame { throw detectionError(consoleGame.explanation(inside: true)) }
         throw firstFailure ?? detectionError("No se ha encontrado un juego compatible dentro de esta carpeta.")
     }
 

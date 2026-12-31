@@ -17,7 +17,8 @@ struct IOSControlScene: Equatable {
     /// Height of the console's rim under the image, upright.
     var rim: CGFloat = 0
     var pause: CGRect = .zero
-    var magnifier: CGRect?
+    /// The keyboard and the magnifier, which stay with a controller too.
+    var hostButtons: [IOSControlElement] = []
     /// Middles of the names beside or under the system buttons.
     var fastForwardLegend: CGPoint?
     var pauseLegend: CGPoint?
@@ -26,12 +27,32 @@ struct IOSControlScene: Equatable {
 
     /// Frames the shell's ornaments keep clear of.
     var occupied: [CGRect] {
-        var frames = elements.map { IOSControlPlacementResolver.frame(for: $0, in: container) } + [pause]
-        if let magnifier { frames.append(magnifier) }
+        var frames = (elements + hostButtons).map { IOSControlPlacementResolver.frame(for: $0, in: container) } + [pause]
         for point in [fastForwardLegend, pauseLegend].compactMap({ $0 }) {
             frames.append(CGRect(x: point.x - 34, y: point.y - 12, width: 68, height: 24))
         }
         return frames
+    }
+
+    var hostButtonFrames: [CGRect] { hostButtons.map { IOSControlPlacementResolver.frame(for: $0, in: container) } }
+
+    /// How far outside its drawing the D-pad or the joystick takes a thumb,
+    /// on every side: never over another control nor over the game beside it.
+    func touchMargin(of element: IOSControlElement) -> CGFloat {
+        guard element.kind.isMovement else { return 0 }
+        func gap(_ one: CGRect, _ other: CGRect) -> CGFloat {
+            max(other.minX - one.maxX, one.minX - other.maxX, other.minY - one.maxY, one.minY - other.maxY)
+        }
+        let own = IOSControlPlacementResolver.frame(for: element, in: container)
+        var margin: CGFloat = 16
+        for other in elements where other.id != element.id {
+            let space = gap(own, IOSControlPlacementResolver.frame(for: other, in: container))
+            margin = min(margin, other.kind.isMovement ? space / 2 : space)
+        }
+        for button in [pause] + hostButtonFrames { margin = min(margin, gap(own, button)) }
+        let toGame = gap(own, picture)
+        if toGame >= 0 { margin = min(margin, toGame) }
+        return max(0, margin)
     }
 
     /// `context` describes the whole window.
@@ -40,9 +61,16 @@ struct IOSControlScene: Equatable {
         let visible = layout.visibleElements
         let arrangement = IOSControlArranger.arrange(visible, context: context)
         var scene = IOSControlScene(container: context.container, picture: arrangement.gameFrame, rim: arrangement.rim)
-        scene.elements = IOSGameControlOverlay.screenElements(from: visible, arrangement: layout.isPlacedByFGplay ? .automatic : layout.arrangement, context: context)
+        let mode = layout.isPlacedByFGplay ? .automatic : layout.arrangement
+        // Among buttons the player arranged, the keyboard and the magnifier
+        // they have not moved wait until everything else has its place.
+        let waiting = mode == .automatic ? [] : visible.filter { $0.followsFGplay == true }
+        let placed = IOSGameControlOverlay.screenElements(
+            from: visible.filter { element in !waiting.contains { $0.id == element.id } }, arrangement: mode, context: context)
+        scene.elements = placed.filter { !$0.kind.isHostButton }
+        scene.hostButtons = placed.filter(\.kind.isHostButton)
         var taken = hidesGameControls ? [] : scene.elements.map { IOSControlPlacementResolver.frame(for: $0, in: context.container) }
-        taken += context.obstacles
+        taken += scene.hostButtonFrames + context.obstacles
 
         // A layout the player edited can have a button where Pausa goes: it
         // moves along its row, or to the corner nothing is allowed in.
@@ -64,7 +92,23 @@ struct IOSControlScene: Equatable {
             return result
         }
         scene.pause = place(arrangement.pause.center)
-        if context.hasMagnifierButton { scene.magnifier = place(arrangement.magnifier.center) }
+        for var element in waiting.sorted(by: { $0.kind == .hostMagnifier && $1.kind != .hostMagnifier }) {
+            let frame: CGRect
+            if element.kind == .hostMagnifier {
+                frame = place(arrangement.magnifier.center)
+            } else {
+                // Clear of the game's buttons although a controller hides them.
+                let hidden = hidesGameControls ? scene.elements.map { IOSControlPlacementResolver.frame(for: $0, in: context.container) } : []
+                let side = IOSControlArranger.systemButton
+                let point = IOSControlArranger.keyboardPoint(
+                    in: arrangement, pause: scene.pause, taken: taken + hidden, elements: visible, context: context)
+                frame = CGRect(x: point.x - side / 2, y: point.y - side / 2, width: side, height: side)
+                taken.append(frame)
+            }
+            element.center = .init(x: frame.midX / context.container.width, y: frame.midY / context.container.height)
+            element.size = frame.width
+            scene.hostButtons.append(element)
+        }
 
         // Names go where they touch nothing.
         func legend(_ text: String, for frame: CGRect, isLeading: Bool) -> CGPoint? {
@@ -149,7 +193,7 @@ struct IOSConsoleShellLayer: View {
         // The reader takes the whole screen without making its parent grow.
         GeometryReader { _ in
         FGConsoleShell(plastic: look.plastic, picture: look.picture, rim: look.rim,
-                       controls: isPlain ? [CGRect(origin: .zero, size: look.container)] : hidesGameControls ? [scene.pause] : scene.occupied, housing: look.housing, fold: look.fold)
+                       controls: isPlain ? [CGRect(origin: .zero, size: look.container)] : hidesGameControls ? [scene.pause] + scene.hostButtonFrames : scene.occupied, housing: look.housing, fold: look.fold)
         }
         .ignoresSafeArea()
     }
@@ -159,7 +203,7 @@ extension IOSControlArrangementContext {
     /// The whole window of a player view that stays in the safe area.
     @MainActor
     static func window(of proxy: GeometryProxy, gameSize: CGSize, keepsGameClear: Bool, sensorHousing: IOSSensorHousingSide,
-                       framesGame: Bool, hasMagnifierButton: Bool, shape: FGScreenShape = FGScreenShape()) -> Self {
+                       framesGame: Bool, shape: FGScreenShape = FGScreenShape()) -> Self {
         let outer = screenInsets(of: proxy), inner = innerSafeArea(of: proxy, screenInsets: outer)
         return Self(
             container: CGSize(width: proxy.size.width + outer.leading + outer.trailing,
@@ -167,7 +211,7 @@ extension IOSControlArrangementContext {
             safeArea: EdgeInsets(top: outer.top + inner.top, leading: outer.leading + inner.leading,
                                  bottom: outer.bottom + inner.bottom, trailing: outer.trailing + inner.trailing),
             gameSize: gameSize, keepsGameClear: keepsGameClear, isPad: UIDevice.current.userInterfaceIdiom == .pad,
-            sensorHousing: sensorHousing, framesGame: framesGame, hasMagnifierButton: hasMagnifierButton, shape: shape)
+            sensorHousing: sensorHousing, framesGame: framesGame, shape: shape)
     }
 }
 
@@ -269,7 +313,7 @@ struct IOSConsoleLegend: View {
     }
 }
 
-/// A round cream button of the console itself: Pausa, the magnifier.
+/// A round cream button of the console itself: Pausa, keyboard, magnifier.
 struct IOSConsoleSystemButtonStyle: ButtonStyle {
     let ground: IOSControlGround
     var face: FGConsoleFace = .paper
@@ -284,14 +328,13 @@ struct IOSConsoleSystemButtonStyle: ButtonStyle {
     }
 }
 
-/// Pausa or the magnifier behind the buttons being edited.
+/// Pausa, the keyboard or the magnifier as drawn while editing.
 struct IOSConsoleSystemPicture: View {
     let icon: FGSprite
+    var side = IOSControlArranger.systemButton
 
     var body: some View {
-        let side = CGSize(width: IOSControlArranger.systemButton, height: IOSControlArranger.systemButton)
-        FGConsoleButton(face: .paper, size: side) { FGConsoleIcon(icon: icon) }
-            .opacity(0.45)
+        FGConsoleButton(face: .paper, size: CGSize(width: side, height: side)) { FGConsoleIcon(icon: icon) }
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }

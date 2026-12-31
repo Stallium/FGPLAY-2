@@ -2300,6 +2300,7 @@ final class NativeBridgeContractTests: XCTestCase {
         XCTAssertTrue(compat.contains("def id"))
         XCTAssertTrue(compat.contains("runner_object_id_without_deprecation"))
         XCTAssertFalse(compat.contains("Object#id is deprecated"))
+        XCTAssertTrue(compat.contains("FGPLAY_LAUNCH_FLAGS['objectID'] == '0'"))
     }
 
     func testCertifiedRuntimeFixesAreNarrowAndAuditable() throws {

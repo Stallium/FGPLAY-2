@@ -709,7 +709,7 @@ struct IOSLibraryView: View {
             guard let sourceURL = urls.first else { return }
             switch request {
             case .gameFolder(let preferredUpdateGameID):
-                if GameArchiveFormat.isArchiveName(sourceURL) {
+                if IncomingGameFiles.recognizes(sourceURL) {
                     incomingGames.receive([sourceURL], picked: true)
                 } else {
                     importGame(from: sourceURL, preferredUpdateGameID: preferredUpdateGameID)
@@ -814,7 +814,7 @@ private enum IOSDocumentImportRequest {
 
     var allowedContentTypes: [UTType] {
         switch self {
-        case .gameFolder: [.folder] + GameArchiveFormat.contentTypes
+        case .gameFolder: [.folder] + GameArchiveFormat.contentTypes + ConsoleGameFile.contentTypes
         case .artwork: [.image]
         }
     }

@@ -46,6 +46,9 @@ public struct GameLaunchPlan: Equatable, Sendable {
     /// `$joiplay` stays on (our shims provide what games call behind it)
     /// unless the game only uses it to warn that a mobile player was detected.
     public let joiPlayCompatibility: Bool
+    /// Every object keeps Ruby 1.8's `id` and `type`. A game made for a later
+    /// Ruby may ask for them to tell a data entry from its identifier.
+    public let objectsHaveID: Bool
     /// Imported RTP folders matching the RTPs the game declares.
     public let rtpPaths: [URL]
     /// RTPs the game declares that the player has not imported.
@@ -66,6 +69,7 @@ public struct GameLaunchPlan: Equatable, Sendable {
         keepsRuby = recipe.knownProfile != nil || autoProfile?.executableRuby != nil
         if keepsRuby { adjustments.remove(.switchRuby) }
         self.adjustments = adjustments
+        objectsHaveID = autoProfile?.ownRubyHasObjectID ?? true
         // Known profiles were certified with `$joiplay` on; keep them so.
         joiPlayCompatibility = recipe.knownProfile != nil || !(autoProfile?.warnsOnJoiPlay ?? false)
         if let known = recipe.knownProfile {
@@ -139,6 +143,7 @@ public struct GameLaunchPlan: Equatable, Sendable {
         [
             "tier=\(tier.rawValue)",
             "joiplay=\(joiPlayCompatibility ? 1 : 0)",
+            "objectID=\(objectsHaveID ? 1 : 0)",
             "tolerantAssets=\(adjustments.contains(.tolerateMissingFiles) ? 1 : 0)",
             "adjustments=\(adjustments.rawValue)"
         ].joined(separator: "\n") + "\n"

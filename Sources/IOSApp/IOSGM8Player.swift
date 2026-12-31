@@ -565,8 +565,6 @@ struct IOSGM8PlayerView: View {
     @AppStorage(IOSFastForwardPreferenceKey.buttonMode) private var fastForwardButtonMode = IOSButtonMode.toggle
     @AppStorage(IOSMagnifierPreferenceKey.zoom) private var magnifierZoom = IOSMagnifierZoom.x2
     @AppStorage(IOSMagnifierPreferenceKey.size) private var magnifierSize = IOSMagnifierSize.medium
-    @AppStorage(IOSMagnifierPreferenceKey.showsButton) private var showsMagnifierButton =
-        IOSMagnifierPreferenceKey.showsButtonByDefault
     @AppStorage(IOSMagnifierPreferenceKey.panX) private var magnifierPanX =
         Double(IOSMagnifierGeometry.defaultPan.x)
     @AppStorage(IOSMagnifierPreferenceKey.panY) private var magnifierPanY =
@@ -676,7 +674,7 @@ struct IOSGM8PlayerView: View {
                 container: proxy.size, safeArea: safe, gameSize: gameSize,
                 keepsGameClear: keepsGameClearOfControls, isPad: UIDevice.current.userInterfaceIdiom == .pad,
                 screenInsets: outer, sensorHousing: orientationMonitor.sensorHousing,
-                framesGame: appearance.preferences.framesGameWithConsole, hasMagnifierButton: showsMagnifierButton,
+                framesGame: appearance.preferences.framesGameWithConsole,
                 shape: screenShape))
         // Measured from the screen edges: the Metal view ignores the safe area.
         let reserved = arrangement.reservedInsets
@@ -702,7 +700,7 @@ struct IOSGM8PlayerView: View {
             let window = IOSControlArrangementContext.window(
                 of: proxy, gameSize: gameSize, keepsGameClear: keepsGameClearOfControls,
                 sensorHousing: orientationMonitor.sensorHousing,
-                framesGame: appearance.preferences.framesGameWithConsole, hasMagnifierButton: showsMagnifierButton,
+                framesGame: appearance.preferences.framesGameWithConsole,
                 shape: screenShape)
             let scene = IOSControlScene.make(layout: layoutStore.layout, context: window, pauseName: "Pausa",
                                              fastForwardName: fastForwardSpeed.title)
@@ -795,6 +793,7 @@ struct IOSGM8PlayerView: View {
                         layoutStore: layoutStore,
                         isExiting: isClosing,
                         isInputEnabled: !isClosing && runtime.phase == .rendering,
+                        isPaused: isMenuOverGame || lifecycle.applicationState != .active,
                         fastForwardSpeed: fastForwardSpeed,
                         fastForwardButtonMode: fastForwardButtonMode,
                         isFastForwardActive: fastForward.isActive,
@@ -808,7 +807,11 @@ struct IOSGM8PlayerView: View {
                         },
                         onFastForwardToggle: { fastForward.toggle() },
                         onClose: { openPauseMenu() },
-                        showsMagnifierButton: showsMagnifierButton,
+                        isKeyboardOn: isKeyboardRequested,
+                        onKeyboard: {
+                            guard runtime.phase == .rendering, !isClosing else { return }
+                            isKeyboardRequested.toggle()
+                        },
                         isMagnifierOn: isMagnifierOn,
                         onMagnifier: {
                             guard runtime.phase == .rendering, !isClosing else { return }

@@ -72,6 +72,39 @@ static int pausedKeysTest() {
     return failures;
 }
 
+// A finger can touch and leave the D-pad between two steps: the game must still see the key.
+static int shortTapTest() {
+    gm8::ApplePlatform platform("", false);
+    gm8::Game game(std::unique_ptr<gm8::GameData>(new gm8::GameData()), platform, ".");
+    auto tap = [&](int code) {
+        for (auto kind : {gm8::HostInputEvent::KeyDown, gm8::HostInputEvent::KeyUp}) {
+            gm8::HostInputEvent e;
+            e.kind = kind;
+            e.code = code;
+            game.pushInput(e);
+        }
+    };
+    auto check = [&](int code) {
+        std::string gml = "return keyboard_check(" + std::to_string(code) + ");";
+        return game.runCode(game.compileCached(gml, gml), game.dummy(), game.dummy(), -1, 0, -1).truthy();
+    };
+    int failures = 0;
+    auto expect = [&](bool ok, const char* what) {
+        if (ok) return;
+        ++failures;
+        std::printf("SELFTEST FAIL short taps: %s\n", what);
+    };
+    tap(39);
+    tap(37);
+    game.processHostInput();
+    expect(check(39) && !check(37), "a tap shorter than a step is seen for one step");
+    game.processHostInput();
+    expect(!check(39) && check(37), "the next tap is seen in its turn");
+    game.processHostInput();
+    expect(!check(39) && !check(37), "and then let go");
+    return failures;
+}
+
 // A game may ask for a key before it draws anything. The app switches its loading screen for the
 // touch controls at the first picture, so the wait itself has to show one.
 static int firstWaitTest() {
@@ -233,10 +266,10 @@ static int runSelfTest() {
         }
         std::remove(path.c_str());
     }
-    failures += pausedKeysTest() + firstWaitTest();
+    failures += pausedKeysTest() + shortTapTest() + firstWaitTest();
     std::printf("SELFTEST %s %d/%d\n", failures ? "FAIL" : "PASS",
-                static_cast<int>(sizeof cases / sizeof cases[0]) + 11 - failures,
-                static_cast<int>(sizeof cases / sizeof cases[0]) + 11);
+                static_cast<int>(sizeof cases / sizeof cases[0]) + 14 - failures,
+                static_cast<int>(sizeof cases / sizeof cases[0]) + 14);
     return failures ? 1 : 0;
 }
 

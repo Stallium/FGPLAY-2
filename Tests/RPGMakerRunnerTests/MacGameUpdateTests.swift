@@ -130,6 +130,15 @@ final class MacGameUpdateTests: XCTestCase {
         model.addGame(from: notAGame, mode: .imported)
         try await finishImport(model)
         XCTAssertTrue(try XCTUnwrap(model.errorMessage).contains("instalador"), model.errorMessage ?? "")
+
+        // Several dropped at once, one of them for a console.
+        model.errorMessage = nil
+        let console = root.appendingPathComponent("Aventura.nds")
+        try Data("x".utf8).write(to: console)
+        model.addGames(from: [console, notAGame], mode: .imported)
+        try await finishImport(model)
+        XCTAssertTrue(try XCTUnwrap(model.errorMessage).contains("Aventura.nds: Es un juego de Nintendo DS"), model.errorMessage ?? "")
+        XCTAssertEqual(model.games.map(\.id), [game.id])
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path)
             .filter { $0.hasPrefix(MacGameArchiveImport.temporaryFolderPrefix) }, [])
     }

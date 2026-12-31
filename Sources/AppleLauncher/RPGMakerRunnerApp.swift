@@ -159,7 +159,7 @@ private final class RPGMakerRunnerApplicationDelegate: NSObject, NSApplicationDe
     /// Compressed games opened with FGplay from the Finder or dropped on its
     /// icon.
     func application(_ application: NSApplication, open urls: [URL]) {
-        IncomingGameFiles.shared.receive(urls.filter(GameArchiveFormat.isArchiveName))
+        IncomingGameFiles.shared.receive(urls.filter(IncomingGameFiles.recognizes))
         // With the library closed there is nowhere to ask: show it, as a click
         // on the Dock icon does. The event goes to this very process, because
         // the system could pick another copy of the app.

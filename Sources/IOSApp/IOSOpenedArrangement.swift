@@ -246,7 +246,7 @@ extension IOSControlLayout {
         var value = self
         value.elements = elements.map { element in
             let frame = IOSControlPlacementResolver.frame(for: element, in: size)
-            guard frame.intersects(fold.frame) else { return element }
+            guard element.followsFGplay != true, frame.intersects(fold.frame) else { return element }
             var element = element
             if fold.isHorizontal {
                 // The image is over the hinge.

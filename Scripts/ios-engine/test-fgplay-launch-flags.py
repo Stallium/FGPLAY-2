@@ -70,6 +70,60 @@ JOIPLAY_CASES = [
 ]
 
 
+# What the engine binding defines on every object, then the entry-or-identifier
+# question that modern Essentials plugins ask.
+OBJECT_ID_STUB = r"""
+module Kernel
+  def id; object_id; end
+  def type; self.class; end
+end
+"""
+OBJECT_ID_CHECK = r"""
+Entry = Struct.new(:id, :type)
+values = [:CUT, 'CUT', 7, nil, true, Object.new, [], {}]
+asked = values.map { |value| [value.respond_to?(:id), value.respond_to?(:type)] }.uniq
+found = [:CUT, Entry.new(:CUT)].map { |move| move.respond_to?(:id) ? move.id : move }
+same = (values.all? { |value| value.id == value.object_id } rescue 'NoMethodError')
+puts "asked=#{asked.inspect} found=#{found.map(&:class).uniq.inspect} same=#{same}"
+"""
+OBJECT_ID_KEPT = "asked=[[true, true]] found=[Integer, Symbol] same=true"
+OBJECT_ID_GONE = "asked=[[false, false]] found=[Symbol] same=NoMethodError"
+OBJECT_ID_CASES = [
+    (None, OBJECT_ID_KEPT),
+    ("tier=core\nobjectID=1\n", OBJECT_ID_KEPT),
+    ("tier=known-profile\nobjectID=0\n", OBJECT_ID_GONE),
+]
+
+
+def object_id_block(source: str) -> str:
+    match = re.search(r"^if RUBY_VERSION >= '1\.9'\n  if FGPLAY_LAUNCH_FLAGS\['objectID'\].*?^end$",
+                      source, re.S | re.M)
+    if not match:
+        raise SystemExit("FAIL: Object#id block not found in platform_compat.rb")
+    return match.group(0)
+
+
+def check_object_id(ruby: str, source: str) -> int:
+    failures = 0
+    for flags, expected in OBJECT_ID_CASES:
+        with tempfile.TemporaryDirectory(prefix="fgplay-objectid-") as work:
+            if flags is not None:
+                Path(work, ".fgplay-launch-flags").write_text(flags, encoding="utf-8")
+            script = Path(work, "case.rb")
+            script.write_text("\n".join([STUB, OBJECT_ID_STUB, flag_block(source), object_id_block(source),
+                                         OBJECT_ID_CHECK]), encoding="utf-8")
+            env = dict(os.environ, FGPLAY_TEST_DIR=work)
+            result = subprocess.run([ruby, str(script)], cwd=work, env=env,
+                                    capture_output=True, text=True, timeout=20)
+            label = "no flag file" if flags is None else repr(flags)
+            if result.returncode != 0 or result.stdout.strip() != expected:
+                failures += 1
+                print(f"FAIL objectID ({label}): {(result.stdout + result.stderr).strip()}")
+            else:
+                print(f"PASS objectID ({label}): {expected}")
+    return failures
+
+
 def flag_block(source: str) -> str:
     # Contract: the block runs from the managed
     # directory lookup to the line that starts with the `$joiplay` assignment,
@@ -105,6 +159,7 @@ def main() -> int:
     platform_compat = (PRELOAD / "platform_compat.rb").read_text(encoding="utf-8")
     tolerance = (PRELOAD / "fgplay_asset_tolerance.rb").read_text(encoding="utf-8")
     failures = check_joiplay(ruby, flag_block(platform_compat))
+    failures += check_object_id(ruby, platform_compat)
     for tolerant in ("1", "0"):
         with tempfile.TemporaryDirectory(prefix="fgplay-flags-") as work:
             Path(work, ".fgplay-launch-flags").write_text(

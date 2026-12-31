@@ -66,24 +66,20 @@ enum IOSMagnifierSize: String, CaseIterable, Identifiable {
 enum IOSMagnifierPreferenceKey {
     static let zoom = "ios.magnifier.zoom"
     static let size = "ios.magnifier.size"
+    /// The switch every game shared before each one had its own: only read,
+    /// for whoever had turned the button off.
     static let showsButton = "ios.magnifier.showsButton"
     /// Where the lens was left (IOSMagnifierPlacement.pan).
     static let panX = "ios.magnifier.panX"
     static let panY = "ios.magnifier.panY"
-
-    /// The button beside Pausa is there from the start on iPhone, where text is
-    /// small; on iPad it is turned on in Ajustes.
-    static var showsButtonByDefault: Bool {
-        UIDevice.current.userInterfaceIdiom == .phone
-    }
 }
 
-/// The "Lupa" section of a game's settings. Its choices are app-wide.
+/// The "Lupa" section of a game's settings. How it enlarges is app-wide; its
+/// button belongs to the game's layout.
 struct IOSMagnifierSettingsSection: View {
     @AppStorage(IOSMagnifierPreferenceKey.zoom) private var zoom = IOSMagnifierZoom.x2
     @AppStorage(IOSMagnifierPreferenceKey.size) private var size = IOSMagnifierSize.medium
-    @AppStorage(IOSMagnifierPreferenceKey.showsButton) private var showsButton =
-        IOSMagnifierPreferenceKey.showsButtonByDefault
+    @Binding var showsButton: Bool
 
     var body: some View {
         FGSection(
@@ -107,7 +103,7 @@ struct IOSMagnifierSettingsSection: View {
             )
             .accessibilityIdentifier("ios-magnifier-size")
             FGToggleRow(
-                title: "Botón junto a Pausa",
+                title: "Botón en pantalla",
                 systemImage: "magnifyingglass",
                 tint: FG.sun,
                 isOn: $showsButton

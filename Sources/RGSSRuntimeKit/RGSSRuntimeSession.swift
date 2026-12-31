@@ -8368,6 +8368,8 @@ public actor RGSSRuntimeSession {
             engine: request.engine,
             runnerVariant: resolution.selectedVariant,
             certifiedRuntimeProfile: certifiedRuntimeProfile,
+            objectsHaveID: requestedResolution.detectedGame
+                .map { GameAutoProfiler.profile($0).ownRubyHasObjectID } ?? true,
             certificationStrict: processEnvironment["RPGMR_CERTIFICATION_STRICT"] == "1",
             gameplayHarness: processEnvironment["RPGMR_GAMEPLAY_HARNESS"] == "1"
         )
@@ -14143,6 +14145,7 @@ enum PokemonCompatibilityScriptLibrary {
         engine: EngineKind,
         runnerVariant: MKXPRunnerVariant,
         certifiedRuntimeProfile: CertifiedXPGameProfile? = nil,
+        objectsHaveID: Bool = true,
         certificationStrict: Bool = false,
         gameplayHarness: Bool = false
     ) throws -> MaterializedRGSSScripts {
@@ -14298,7 +14301,7 @@ enum PokemonCompatibilityScriptLibrary {
         } else if runnerVariant == .ruby19 || runnerVariant == .ruby30 {
             let coreCompatFilename = runnerVariant == .ruby19 ? "ruby19corecompat.rb" : "ruby30corecompat.rb"
             let warningFilterFilename = runnerVariant == .ruby19 ? "ruby19warningfilter.rb" : "ruby30warningfilter.rb"
-            launcherBasePreloadScriptURLs.append(try writeValidatedRubyScript(script: ruby30CoreCompat, named: coreCompatFilename, to: directory, runnerVariant: runnerVariant))
+            launcherBasePreloadScriptURLs.append(try writeValidatedRubyScript(script: ruby30CoreCompat(objectsHaveID: objectsHaveID), named: coreCompatFilename, to: directory, runnerVariant: runnerVariant))
             launcherBasePreloadScriptURLs.append(try writeValidatedRubyScript(script: ruby30WarningFilter, named: warningFilterFilename, to: directory, runnerVariant: runnerVariant))
         }
         if engine.runtimeKind == .rgss && !shouldUsePokemonZStandaloneParity {
@@ -20607,11 +20610,8 @@ end
     """
     ].joined(separator: "\n")
 
-    private static let ruby30CoreCompat = [
-        """
-    unless defined?(RUNNER_RUBY30_LEGACY_COMPAT)
-      RUNNER_RUBY30_LEGACY_COMPAT = true
-
+    /// Every object answers `id`, as on Ruby 1.8.
+    private static let objectIDCompat = """
       class Object
         unless method_defined?(:runner_object_id_without_deprecation)
           alias_method :runner_object_id_without_deprecation, :object_id
@@ -20621,6 +20621,25 @@ end
           end
         end
       end
+    """
+
+    /// A game made for a later Ruby may count on `id` and `type` being its
+    /// own: `entry.respond_to?(:id) ? entry.id : entry` tells a data entry
+    /// from its identifier. ruby_classic_wrap.rb has just defined them.
+    private static let noObjectIDCompat = """
+      [Object, Kernel, NilClass, TrueClass].each do |owner|
+        [:id, :type].each do |name|
+          owner.send(:remove_method, name) if owner.instance_methods(false).include?(name)
+        end
+      end
+    """
+
+    private static func ruby30CoreCompat(objectsHaveID: Bool) -> String {
+        """
+    unless defined?(RUNNER_RUBY30_LEGACY_COMPAT)
+      RUNNER_RUBY30_LEGACY_COMPAT = true
+
+    \(objectsHaveID ? objectIDCompat : noObjectIDCompat)
 
       class Dir
         unless respond_to?(:exists?)
@@ -20656,5 +20675,5 @@ end
       end
     end
     """
-    ].joined(separator: "\n")
+    }
 }

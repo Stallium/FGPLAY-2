@@ -39,6 +39,12 @@ public final class IncomingGameFiles: ObservableObject {
         self.read = read
     }
 
+    /// Files that are offered: compressed games, and the console games that
+    /// only get an explanation.
+    public nonisolated static func recognizes(_ url: URL) -> Bool {
+        GameArchiveFormat.isArchiveName(url) || ConsoleGameFile(url: url) != nil
+    }
+
     public func receive(_ urls: [URL], picked: Bool = false) {
         for url in urls where url.isFileURL {
             let known = [offer?.url, accepted].compactMap { $0 } + waiting.map(\.url)
@@ -54,7 +60,7 @@ public final class IncomingGameFiles: ObservableObject {
         let leftovers = temporaryCopyFolders.flatMap { folder in
             (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
         }
-        receive(leftovers.filter(GameArchiveFormat.isArchiveName).sorted { $0.path < $1.path })
+        receive(leftovers.filter(Self.recognizes).sorted { $0.path < $1.path })
     }
 
     /// The player wants the file on offer: the caller imports it and then

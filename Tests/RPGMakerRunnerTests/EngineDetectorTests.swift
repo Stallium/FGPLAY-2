@@ -2565,7 +2565,8 @@ final class EngineDetectorTests: XCTestCase {
         XCTAssertFalse(warningFilter.contains("install!if"))
         let ruby30ValidatorURL = try bundledRubyValidator(for: .ruby30)
         try assertRubySyntaxOK(fileURL: coreCompatURL, validatorURL: ruby30ValidatorURL)
-        try validateRubyCoreCompatBehavior(at: coreCompatURL, runnerVariant: .ruby30)
+        // The folder brings Ruby 3.3, which has no Object#id.
+        try validateRubyCoreCompatBehavior(at: coreCompatURL, runnerVariant: .ruby30, objectsHaveID: false)
         try validateRubySyntax(at: warningFilterURL)
 
         let warningValidator = Process()
@@ -5855,7 +5856,7 @@ final class EngineDetectorTests: XCTestCase {
         // behaviour below: Africanvs reads keys before $PokemonSystem exists.
         XCTAssertTrue(mobileWin32Input.contains("module NativeInputFrameSync"))
         XCTAssertTrue(mobileWin32Input.contains("NativeInputFrameSync.sync"))
-        XCTAssertTrue(mobileWin32Input.contains("Input.engine_update"))
+        XCTAssertTrue(mobileWin32Input.contains("Input.fgplay_read_keys"))
         XCTAssertTrue(mobileEventThread.contains("#ifndef RPGMR_HOST_CONTROLLER_INPUT"))
         try validateAfricanvsPreMainWin32Input(
             at: repositoryRoot.appendingPathComponent(
@@ -8036,7 +8037,9 @@ final class EngineDetectorTests: XCTestCase {
         XCTAssertTrue(output.contains("win32_profile_buffers_ok"), output)
     }
 
-    private func validateRubyCoreCompatBehavior(at url: URL, runnerVariant: MKXPRunnerVariant) throws {
+    private func validateRubyCoreCompatBehavior(
+        at url: URL, runnerVariant: MKXPRunnerVariant, objectsHaveID: Bool = true
+    ) throws {
         let process = Process()
         let stdout = Pipe()
         let stderr = Pipe()
@@ -8066,9 +8069,52 @@ final class EngineDetectorTests: XCTestCase {
         let stderrData = try stderr.fileHandleForReading.readToEnd() ?? Data()
         let output = String(decoding: stdoutData + stderrData, as: UTF8.self)
         XCTAssertEqual(process.terminationStatus, 0, output)
-        XCTAssertTrue(output.contains("true,true,true"), output)
+        XCTAssertTrue(output.contains("true,true,\(objectsHaveID)"), output)
         XCTAssertTrue(output.contains("critical=false,true,false"), output)
         XCTAssertFalse(output.contains("Dir.exists?/File.exists? has been deprecated"), output)
+    }
+
+    /// Modern Essentials plugins ask `entry.respond_to?(:id)` to tell a data
+    /// entry from its identifier; no object may answer in a game whose own
+    /// Ruby has no Object#id.
+    func testAGameMadeForRuby3FindsNoObjectID() async throws {
+        for (library, answers) in [("x64-msvcrt-ruby310.dll", false), (nil, true)] as [(String?, Bool)] {
+            let directory = try temporaryGame(named: "Object ID \(answers)")
+            try makeXPProject(at: directory, title: "Object ID")
+            if let library { try Data().write(to: directory.appendingPathComponent(library)) }
+            var runtimeProfile = RuntimeProfile.default(for: .rgssXP)
+            runtimeProfile.rubyVersion = .ruby30
+            let prepared = try await RGSSRuntimeSession().prepareLaunch(
+                for: LaunchRequest(
+                    gameID: UUID(), gameTitle: "Object ID", engine: .rgssXP, runtimeKind: .rgss,
+                    resolvedRootURL: directory, entrypointURL: nil, runtimeProfile: runtimeProfile,
+                    runtimeSelectionMode: .manual, detectedBundledRubyVersion: nil,
+                    recommendedRubyVersion: .ruby30, runtimeRecommendationReason: nil,
+                    compatibilityProfile: .default(pokemonEssentialsLikely: true), rtpURL: nil,
+                    saveLocation: .sandbox(URL(fileURLWithPath: NSTemporaryDirectory())
+                        .appendingPathComponent("save-\(UUID().uuidString)"))
+                )
+            )
+            let scripts = prepared.launcherBasePreloadScriptURLs.filter {
+                ["ruby_classic_wrap.rb", "ruby30corecompat.rb"].contains($0.lastPathComponent)
+            }
+            XCTAssertEqual(scripts.map(\.lastPathComponent), ["ruby_classic_wrap.rb", "ruby30corecompat.rb"])
+            let process = Process()
+            let output = Pipe()
+            process.executableURL = try bundledRubyValidator(for: .ruby30)
+            process.arguments = ["-e", """
+            ARGV.each { |script| load script }
+            values = [:CUT, 'CUT', 7, nil, true, Object.new]
+            puts values.flat_map { |value| [value.respond_to?(:id), value.respond_to?(:type)] }.uniq.join(',')
+            """] + scripts.map { $0.path(percentEncoded: false) }
+            process.standardOutput = output
+            process.standardError = output
+            try process.run()
+            process.waitUntilExit()
+            let text = String(decoding: try output.fileHandleForReading.readToEnd() ?? Data(), as: UTF8.self)
+            XCTAssertEqual(process.terminationStatus, 0, text)
+            XCTAssertEqual(text.trimmingCharacters(in: .whitespacesAndNewlines), "\(answers)", library ?? "sin Ruby 3")
+        }
     }
 
     func testLegacyCustomPacingProfilePromotesToRuntimeDefaultForEssentialsParity() async throws {

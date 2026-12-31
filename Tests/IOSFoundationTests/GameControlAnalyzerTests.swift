@@ -884,7 +884,6 @@ final class IOSControlArrangementTests: XCTestCase {
         XCTAssertEqual(placements.count, layout.visibleElements.count, file: file, line: line)
         // The console's own buttons follow the same rules.
         placements.append(arrangement.pause)
-        if context.hasMagnifierButton { placements.append(arrangement.magnifier) }
         let screen = CGRect(origin: .zero, size: context.container)
         let game = IOSControlArrangement.Placement(center: CGPoint(x: arrangement.gameFrame.midX, y: arrangement.gameFrame.midY),
                                                    size: arrangement.gameFrame.height, width: arrangement.gameFrame.width)
@@ -949,11 +948,11 @@ final class IOSControlArrangementTests: XCTestCase {
     func testPauseFastForwardAndMagnifierKeepTheirPlaceOnEveryScreen() throws {
         for variant in IOSControlLayoutVariant.allCases {
             for framesGame in [false, true] {
-                let layout = IOSControlLayout.preset(for: .init(genericXP: .ruby18), variant: variant,
+                var layout = IOSControlLayout.preset(for: .init(genericXP: .ruby18), variant: variant,
                                                      includeHostTurbo: true, plan: plan)
+                for kind in IOSControlElementKind.hostButtons { layout.setHostButton(kind, visible: true) }
                 var context = IOSControlArrangementContext.nominal(for: variant)
                 context.framesGame = framesGame
-                context.hasMagnifierButton = true
                 let arrangement = assertClean(layout, context)
                 XCTAssertGreaterThan(arrangement.pause.center.x, context.container.width / 2, "Pausa goes on the right")
                 XCTAssertGreaterThanOrEqual(arrangement.pause.size, 44)
@@ -978,10 +977,13 @@ final class IOSControlArrangementTests: XCTestCase {
                 for side in [IOSSensorHousingSide.none, .leading, .trailing] {
                     var context = IOSControlArrangementContext.nominal(for: variant)
                     context.framesGame = true
-                    context.hasMagnifierButton = true
                     if variant == .phoneLandscape { context.sensorHousing = side }
-                    let layout = IOSControlLayout.preset(for: .init(genericXP: .ruby18), variant: variant,
+                    var layout = IOSControlLayout.preset(for: .init(genericXP: .ruby18), variant: variant,
                                                          includeHostTurbo: true, plan: many)
+                    layout.setHostButton(.hostMagnifier, visible: true)
+                    // With more keys than FGplay ever gives a game on its own
+                    // there may be no room left beside the image.
+                    layout.setHostButton(.hostKeyboard, visible: count <= GameControlAnalyzer.Limits().maximumExtraButtons)
                     _ = assertClean(layout, context)
                 }
             }

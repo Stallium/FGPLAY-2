@@ -86,8 +86,9 @@ struct IOSControlArrangementContext: Equatable, Sendable {
     /// The console shell is drawn around the image: upright it takes a rim
     /// under it and a narrow margin on each side.
     var framesGame = false
-    /// The magnifier has a button of its own beside Pausa.
-    var hasMagnifierButton = false
+    /// The magnifier has a button of its own. The arranger reads it from the
+    /// buttons it is given.
+    fileprivate(set) var hasMagnifierButton = false
     /// The hinge and the camera corner of a phone that opens, in points of
     /// the whole window.
     var shape = FGScreenShape()
@@ -141,7 +142,7 @@ struct IOSControlArrangementContext: Equatable, Sendable {
             && lhs.screenInsets.leading == rhs.screenInsets.leading
             && lhs.screenInsets.trailing == rhs.screenInsets.trailing
             && lhs.sensorHousing == rhs.sensorHousing && lhs.framesGame == rhs.framesGame
-            && lhs.hasMagnifierButton == rhs.hasMagnifierButton && lhs.shape == rhs.shape
+            && lhs.shape == rhs.shape
     }
 
     /// Distance from a view's frame to the edges of its window.
@@ -237,7 +238,7 @@ struct IOSControlArrangement: Equatable, Sendable {
     var gameFrame: CGRect
     /// Element id → centre and diameter.
     var placements: [UUID: Placement]
-    /// Pausa and the magnifier, which every layout has.
+    /// Pausa, which every layout has, and where the magnifier goes.
     var pause = Placement(center: .zero, size: 48)
     var magnifier = Placement(center: .zero, size: 48)
     /// Where the names of the fast-forward button and Pausa go.
@@ -320,7 +321,7 @@ enum IOSControlArranger {
         }
     }
 
-    /// Diameter of Pausa, the fast-forward button and the magnifier.
+    /// Diameter of Pausa, fast-forward, the keyboard and the magnifier.
     static let systemButton: CGFloat = 48
 
     /// Room for Pausa, fast-forward and the magnifier at the top: the game's
@@ -352,8 +353,63 @@ enum IOSControlArranger {
         guard size.width > 0, size.height > 0 else {
             return IOSControlArrangement(reservedInsets: .init(), gameFrame: .zero, placements: [:])
         }
-        if let fold = context.fold { return arrangeOpened(elements, fold: fold, context: context) }
-        return arrangeAroundImage(elements, metrics: .fitting(context), context: context)
+        var context = context
+        let magnifier = elements.first { $0.kind == .hostMagnifier }
+        context.hasMagnifierButton = magnifier != nil
+        var result = context.fold.map { arrangeOpened(elements, fold: $0, context: context) }
+            ?? arrangeAroundImage(elements, metrics: .fitting(context), context: context)
+        if let magnifier { result.placements[magnifier.id] = result.magnifier }
+        // Last of all, so that nothing moves to make room for it.
+        if let keyboard = elements.first(where: { $0.kind == .hostKeyboard }) {
+            let point = keyboardPoint(in: result, pause: result.pause.frame,
+                                      taken: result.placements.values.map(\.frame) + context.obstacles, elements: elements, context: context)
+            result.placements[keyboard.id] = .init(center: point, size: systemButton)
+        }
+        return result
+    }
+
+    /// A free place for the keyboard button: beside the magnifier or
+    /// fast-forward, else the nearest one clear of the image, and only then
+    /// over it. `taken` is everything already on screen but Pausa.
+    static func keyboardPoint(in arrangement: IOSControlArrangement, pause: CGRect, taken: [CGRect],
+                              elements: [IOSControlElement], context: IOSControlArrangementContext) -> CGPoint {
+        let size = context.container, side = systemButton
+        let blocked = taken + [pause, context.housingZone(gap: 2)].compactMap { $0 }
+        func isFree(_ point: CGPoint, _ others: [CGRect]) -> Bool {
+            let frame = CGRect(x: point.x - side / 2, y: point.y - side / 2, width: side, height: side)
+            return CGRect(origin: .zero, size: size).insetBy(dx: 8, dy: 8).contains(frame)
+                && !others.contains { $0.insetBy(dx: -4, dy: -4).intersects(frame) }
+        }
+        let magnifier = arrangement.magnifier.center, hasMagnifier = elements.contains { $0.kind == .hostMagnifier }
+        let fastForward = elements.first { $0.kind == .hostTurbo }.flatMap { arrangement.placements[$0.id]?.center }
+        // The middle of the row is the magnifier's while it is there.
+        var wanted = hasMagnifier ? [CGPoint(x: magnifier.x - side - 12, y: magnifier.y), CGPoint(x: magnifier.x + side + 12, y: magnifier.y)] : [magnifier]
+        if let fastForward {
+            let below = side + 8 + (arrangement.legends == .below ? 14 : 0)
+            wanted += [CGPoint(x: fastForward.x + side + 6, y: fastForward.y), CGPoint(x: fastForward.x, y: fastForward.y + below),
+                       CGPoint(x: fastForward.x - side - 6, y: fastForward.y)]
+        } else {
+            // Fast-forward's own place, across from Pausa.
+            wanted.append(CGPoint(x: size.width - (hasMagnifier && context.isLandscape ? (pause.midX + magnifier.x) / 2 : pause.midX), y: pause.midY))
+        }
+        wanted += [CGPoint(x: magnifier.x, y: magnifier.y + side + 12), CGPoint(x: pause.midX, y: pause.midY + side + 12)]
+
+        // The editor's bar covers the top middle: nothing under it can be
+        // picked up. On its side the console's screen is dark all the way up
+        // and down, and the buttons go on the coloured part.
+        let editorBar = CGRect(x: size.width / 2 - 200, y: 0, width: 400, height: 72)
+        var screen = arrangement.gameFrame
+        if context.framesGame, context.isLandscape, context.fold == nil {
+            screen = CGRect(x: screen.minX - FGConsoleShell.sideRim, y: 0, width: screen.width + 2 * FGConsoleShell.sideRim, height: size.height)
+        }
+        for clear in [blocked + [screen, editorBar], blocked + [arrangement.gameFrame], blocked] {
+            if let point = wanted.first(where: { isFree($0, clear) }) { return point }
+            let point = IOSControlPlacementResolver.nearestFreeCenter(
+                to: fastForward ?? pause.center, size: CGSize(width: side, height: side), in: size, obstacles: clear,
+                top: max(IOSControlPlacementResolver.edgeInset, context.isLandscape ? 0 : context.safeArea.top))
+            if isFree(point, clear) { return point }
+        }
+        return wanted[0]
     }
 
     /// Beside or below the image, on a screen in one piece. `lift` raises the
@@ -363,7 +419,8 @@ enum IOSControlArranger {
         let center = elements.first { $0.kind == .button && $0.slot == .center }
         let ring = elements.filter { $0.kind == .button && $0.slot == .ring }
         let extras = elements.filter { ($0.kind == .button && ($0.slot == .extra || $0.slot == nil)) }
-        let stick = elements.first { $0.kind == .joystick || $0.kind == .directionalPad }
+        // With both, the joystick goes below, whichever was added first.
+        let stick = elements.first { $0.kind == .joystick } ?? elements.first { $0.kind == .directionalPad }
         let pad = elements.first { $0.kind == .directionalPad && $0.id != stick?.id }
         let leftExtras = elements.filter { $0.kind == .hostTurbo }
         let offsets = ringOffsets(count: ring.count, metrics: metrics)
@@ -869,11 +926,11 @@ struct IOSDetectedControlsSection: View {
             let events = plan.eventFileCount > 0 ? " y \(plan.eventFileCount) mapas" : ""
             let origin = plan.controlsScript.map { "Botones sacados de «\(Self.scriptName($0))», el script de controles del juego, y de lo que leen sus \(plan.scriptSectionCount) scripts\(events)." }
                 ?? "El juego usa los controles de serie del motor: leídos \(plan.scriptSectionCount) scripts\(events)."
-            return origin + " Entre comillas, el nombre que les da el juego. OK va en el centro, lo que se usa mientras juegas a su alrededor y el resto aparte. Con el teclado, en el menú de pausa, llegas a cualquier otra tecla."
+            return origin + " Entre comillas, el nombre que les da el juego. OK va en el centro, lo que se usa mientras juegas a su alrededor y el resto aparte. Con el botón de teclado, en pantalla o en el menú de pausa, llegas a cualquier otra tecla."
         case .gameMaker:
             return "Leídos los eventos y el código del juego. OK va en el centro, los botones que el juego usa más a su alrededor y el resto aparte."
         case .defaults:
-            return "El juego no se ha podido leer: se usan los botones habituales. Con el teclado, en el menú de pausa, llegas a cualquier otra tecla."
+            return "El juego no se ha podido leer: se usan los botones habituales. Con el botón de teclado, en pantalla o en el menú de pausa, llegas a cualquier otra tecla."
         }
     }
 

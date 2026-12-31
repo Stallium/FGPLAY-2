@@ -71,6 +71,7 @@ public enum GameArchiveFormat: String, CaseIterable, Sendable {
         case .windowsProgram: throw GameArchiveError.windowsProgram
         case .splitZIP: throw GameArchiveError.multiPart
         case .unknown:
+            if let file = ConsoleGameFile(url: url) { throw GameArchiveError.nothingToPlay(file.explanation(inside: false)) }
             // "Juego.7z.002", "Juego.r01"... are pieces without a signature.
             throw isPartName(url.lastPathComponent) ? GameArchiveError.multiPart : GameArchiveError.notAnArchive
         }

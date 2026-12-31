@@ -33,6 +33,9 @@ public struct GameAutoProfile: Codable, Hashable, Sendable {
     public let executableRuby: RGSSRubyVersion?
     /// The scripts target Ruby 3 but still contain Ruby 1.8-only syntax.
     public let needsLegacySyntax: Bool
+    /// Every object answers `id` and `type` on the Ruby the game has on a
+    /// PC. Only Ruby 1.8 does that; later ones leave the names to the game.
+    public let ownRubyHasObjectID: Bool
     public let logicalScreenSize: ScreenSize?
     public let gameFrameRate: Int?
     /// `dll:function` pairs used through Win32API, lowercased, at most 64.
@@ -49,7 +52,7 @@ public struct GameAutoProfile: Codable, Hashable, Sendable {
     public init(rulesRevision: Int = GameAutoProfile.rulesRevision, engine: EngineKind,
                 scriptSectionCount: Int, scriptsReadable: Bool, essentials: EssentialsInfo?,
                 rubyVersion: RGSSRubyVersion?, rubyConfidence: Confidence, rubyReasons: [String],
-                executableRuby: RGSSRubyVersion? = nil, needsLegacySyntax: Bool,
+                executableRuby: RGSSRubyVersion? = nil, needsLegacySyntax: Bool, ownRubyHasObjectID: Bool = true,
                 logicalScreenSize: ScreenSize?, gameFrameRate: Int?, win32Calls: [String], largestTilesetHeight: Int?, declaredRTPs: [String],
                 referencesJoiPlay: Bool, warnsOnJoiPlay: Bool, inputSymbols: [String]) {
         self.rulesRevision = rulesRevision
@@ -62,6 +65,7 @@ public struct GameAutoProfile: Codable, Hashable, Sendable {
         self.rubyReasons = rubyReasons
         self.executableRuby = executableRuby
         self.needsLegacySyntax = needsLegacySyntax
+        self.ownRubyHasObjectID = ownRubyHasObjectID
         self.logicalScreenSize = logicalScreenSize
         self.gameFrameRate = gameFrameRate
         self.win32Calls = win32Calls
@@ -145,7 +149,8 @@ public enum GameAutoProfiler {
 
         let essentials = detectEssentials(corpus, detected: detected)
         let mkxpConfig = readMKXPConfig(root: detected.rootURL)
-        let executable = detected.recommendedRubyVersion == nil ? mkxpExecutable(root: detected.rootURL) : nil
+        let gameExecutable = mkxpExecutable(root: detected.rootURL)
+        let executable = detected.recommendedRubyVersion == nil ? gameExecutable : nil
         let ruby = decideRuby(detected: detected, corpus: corpus, essentials: essentials,
                               usesEncodingIVars: archive?.usesEncodingIVars ?? false,
                               shipsMKXPConfig: mkxpConfig.exists,
@@ -170,6 +175,8 @@ public enum GameAutoProfiler {
             rubyReasons: ruby.reasons,
             executableRuby: executable?.embeddedRuby,
             needsLegacySyntax: legacySyntax,
+            ownRubyHasObjectID: ownRubyHasObjectID(
+                detected: detected, embeddedRuby: gameExecutable?.embeddedRuby, essentials: essentials),
             logicalScreenSize: screen,
             gameFrameRate: frameRate,
             win32Calls: corpus.win32Calls(limit: 64),
@@ -288,6 +295,15 @@ public enum GameAutoProfiler {
         default:
             return (nil, .low, reasons)
         }
+    }
+
+    /// The Ruby inside Game.exe is the one that runs, even beside the library
+    /// of a newer one. Without evidence of a later Ruby the names stay.
+    static func ownRubyHasObjectID(detected: DetectedGame, embeddedRuby: RGSSRubyVersion?,
+                                   essentials: GameAutoProfile.EssentialsInfo?) -> Bool {
+        if let ruby = embeddedRuby ?? detected.recommendedRubyVersion { return ruby == .ruby18 }
+        // RGSS3 is Ruby 1.9, and Essentials 19 and later only run on mkxp-z.
+        return detected.engine != .rgssVXAce && (essentials?.majorVersion ?? 0) < 19
     }
 
     // MARK: - Screen and config

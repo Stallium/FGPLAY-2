@@ -289,7 +289,7 @@ struct ContentView: View {
             isPresented: $isPresentingGameImporter,
             // A compressed game can only become a managed copy, so linking
             // accepts folders.
-            allowedContentTypes: [.folder] + (pendingImportMode == .imported ? GameArchiveFormat.contentTypes : []),
+            allowedContentTypes: [.folder] + (pendingImportMode == .imported ? GameArchiveFormat.contentTypes + ConsoleGameFile.contentTypes : []),
             allowsMultipleSelection: pendingImportMode == .imported
         ) { result in
             switch result {
@@ -447,7 +447,7 @@ struct ContentView: View {
     /// One compressed game may be a newer version of a game already here, so
     /// it is looked at first. Several at once are simply added.
     private func addPicked(_ urls: [URL], mode: GameSourceMode) {
-        if urls.count == 1, GameArchiveFormat.isArchiveName(urls[0]) {
+        if urls.count == 1, IncomingGameFiles.recognizes(urls[0]) {
             incomingGames.receive(urls, picked: true)
         } else {
             model.addGames(from: urls, mode: mode)

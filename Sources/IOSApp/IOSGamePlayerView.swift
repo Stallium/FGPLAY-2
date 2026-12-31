@@ -94,8 +94,6 @@ struct IOSGamePlayerView: View {
     @AppStorage(IOSFastForwardPreferenceKey.buttonMode) private var fastForwardButtonMode = IOSButtonMode.toggle
     @AppStorage(IOSMagnifierPreferenceKey.zoom) private var magnifierZoom = IOSMagnifierZoom.x2
     @AppStorage(IOSMagnifierPreferenceKey.size) private var magnifierSize = IOSMagnifierSize.medium
-    @AppStorage(IOSMagnifierPreferenceKey.showsButton) private var showsMagnifierButton =
-        IOSMagnifierPreferenceKey.showsButtonByDefault
     @AppStorage(IOSMagnifierPreferenceKey.panX) private var magnifierPanX =
         Double(IOSMagnifierGeometry.defaultPan.x)
     @AppStorage(IOSMagnifierPreferenceKey.panY) private var magnifierPanY =
@@ -175,7 +173,6 @@ struct IOSGamePlayerView: View {
                 screenInsets: outer,
                 sensorHousing: orientationMonitor.sensorHousing,
                 framesGame: appearance.preferences.framesGameWithConsole,
-                hasMagnifierButton: showsMagnifierButton,
                 shape: screenShape
             )
         )
@@ -205,7 +202,7 @@ struct IOSGamePlayerView: View {
             let window = IOSControlArrangementContext.window(
                 of: proxy, gameSize: logicalGameSize, keepsGameClear: keepsGameClearOfControls,
                 sensorHousing: orientationMonitor.sensorHousing,
-                framesGame: appearance.preferences.framesGameWithConsole, hasMagnifierButton: showsMagnifierButton,
+                framesGame: appearance.preferences.framesGameWithConsole,
                 shape: screenShape)
             let scene = IOSControlScene.make(layout: layoutStore.layout, context: window, pauseName: "Pausa",
                                              fastForwardName: fastForwardSpeed.title)
@@ -281,6 +278,7 @@ struct IOSGamePlayerView: View {
                         isExiting: isClosing || runtime.isStopping,
                         isInputEnabled: !isClosing &&
                             !runtime.isTerminationPending,
+                        isPaused: isHostMenuOverGame || isShowingNotice || lifecycle.applicationState != .active,
                         fastForwardSpeed: fastForwardSpeed,
                         fastForwardButtonMode: fastForwardButtonMode,
                         isFastForwardActive: fastForward.isActive,
@@ -294,7 +292,8 @@ struct IOSGamePlayerView: View {
                         },
                         onFastForwardToggle: { fastForward.toggle() },
                         onClose: { requestPauseMenu() },
-                        showsMagnifierButton: showsMagnifierButton,
+                        isKeyboardOn: isKeyboardVisible || keyboardRequested,
+                        onKeyboard: { toggleKeyboard() },
                         isMagnifierOn: isMagnifierOn,
                         onMagnifier: {
                             guard runtime.phase == .rendering, !isClosing else { return }

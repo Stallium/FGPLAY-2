@@ -1608,7 +1608,7 @@ enum MacGameArchiveImport {
     static let temporaryFolderPrefix = "FGplay-Archive-"
 
     static func isArchive(_ url: URL) -> Bool {
-        GameArchiveFormat.isArchiveName(url)
+        IncomingGameFiles.recognizes(url)
     }
 
     /// Unpacks `archiveURL` below `temporaryRoot` and finds the game in it.

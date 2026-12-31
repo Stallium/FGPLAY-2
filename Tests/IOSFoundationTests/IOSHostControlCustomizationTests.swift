@@ -22,7 +22,8 @@ final class IOSHostControlCustomizationTests: XCTestCase {
         XCTAssertEqual(hosts(store.layout).count, 1)
         XCTAssertNil(try XCTUnwrap(hosts(store.layout).first).key)
         XCTAssertEqual(try Data(contentsOf: backupURL(root: root, schema: 4)), bytes)
-        XCTAssertEqual(try decodedLayout(root: root), store.layout)
+        // The keyboard and magnifier buttons nobody changed are not written.
+        XCTAssertEqual(try decodedLayout(root: root).showingHostButtons(of: store.layout), store.layout)
     }
 
     func testSchemaFourMigrationWithoutConsentShowsFastForwardAndKeepsAltTurbo() throws {

@@ -21,7 +21,7 @@ settings:
     # PlayerCore imports this C module, so everything that imports PlayerCore
     # has to find it.
     SWIFT_INCLUDE_PATHS: "$(inherited) $(SRCROOT)/Sources/ArchiveReader/include"
-    MARKETING_VERSION: 0.1.0
+    MARKETING_VERSION: 1.0.1
     CURRENT_PROJECT_VERSION: 2
 schemes:
   IOSFoundation:
@@ -367,6 +367,7 @@ targets:
       - path: ThirdParty/mkxp-z-apple-mobile/src/config.cpp
       - path: ThirdParty/mkxp-z-apple-mobile/src/crypto/rgssad.cpp
       - path: ThirdParty/mkxp-z-apple-mobile/src/util/iniconfig.cpp
+      - path: ThirdParty/mkxp-z-apple-mobile/src/util/webp-picture.cpp
       - path: ThirdParty/mkxp-z-apple-mobile/src/filesystem/filesystem.cpp
       - path: ThirdParty/mkxp-z-apple-mobile/src/input/input.cpp
       - path: ThirdParty/mkxp-z-apple-mobile/src/input/keybindings.cpp
@@ -542,6 +543,8 @@ targets:
           - -framework QuartzCore
           - -framework GameController
           - -framework CoreMotion
+          - -framework ImageIO
+          - -framework Accelerate
           - -weak_framework CoreBluetooth
           - -weak_framework CoreHaptics
           - -lANGLE_static

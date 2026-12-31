@@ -196,38 +196,83 @@ public struct IOSKeyInputEvent: Hashable, Sendable {
     }
 }
 
+/// Which arrows a thumb means from where it is on a D-pad or a joystick.
 public enum IOSDigitalDirectionResolver {
+    /// Degrees off an arrow at which the next one joins in. An arrow is twice
+    /// as wide as a diagonal: a game that moves in four directions turns
+    /// towards the newest of two arrows, so a tilted thumb must not add one.
+    private static let diagonalFrom = 30.0
+    /// How much farther than the border a thumb has to go to change what it
+    /// already holds.
+    private static let slack = 3.0
+
     public static func keys(
         location: CGPoint,
         size: CGSize,
         deadZoneFraction: CGFloat,
-        eightWay: Bool
+        eightWay: Bool,
+        holding held: Set<IOSInputKey> = []
     ) -> Set<IOSInputKey> {
-        let center = CGPoint(x: size.width / 2, y: size.height / 2)
-        let dx = location.x - center.x
-        let dy = location.y - center.y
+        let dx = location.x - size.width / 2
+        let dy = location.y - size.height / 2
         let radius = max(min(size.width, size.height) / 2, 1)
-        guard hypot(dx, dy) >= radius * deadZoneFraction else { return [] }
+        guard hypot(dx, dy) >= radius * deadZoneFraction * (held.isEmpty ? 1 : 0.8) else { return [] }
 
-        if !eightWay {
-            if abs(dx) > abs(dy) {
-                return [dx < 0 ? .left : .right]
-            }
-            return [dy < 0 ? .up : .down]
-        }
+        let horizontal: IOSInputKey = dx < 0 ? .left : .right
+        let vertical: IOSInputKey = dy < 0 ? .up : .down
+        // 0 along the horizontal arrow, 90 along the vertical one.
+        let angle = atan2(abs(dy), abs(dx)) * 180 / .pi
+        func isHeld(_ keys: Set<IOSInputKey>) -> Bool { held == keys }
 
-        let threshold: CGFloat = tan(.pi / 8)
-        let horizontalRatio = abs(dy / (dx == 0 ? 0.0001 : dx))
-        let verticalRatio = abs(dx / (dy == 0 ? 0.0001 : dy))
-        if horizontalRatio < threshold {
-            return [dx < 0 ? .left : .right]
+        guard eightWay else {
+            let border = isHeld([horizontal]) ? 45 + slack : isHeld([vertical]) ? 45 - slack : 45
+            return [angle < border ? horizontal : vertical]
         }
-        if verticalRatio < threshold {
-            return [dy < 0 ? .up : .down]
-        }
-        return [dx < 0 ? .left : .right, dy < 0 ? .up : .down]
+        let isDiagonal = isHeld([horizontal, vertical])
+        if angle < diagonalFrom + (isDiagonal ? -slack : isHeld([horizontal]) ? slack : 0) { return [horizontal] }
+        if angle > 90 - diagonalFrom - (isDiagonal ? -slack : isHeld([vertical]) ? slack : 0) { return [vertical] }
+        return [horizontal, vertical]
     }
 }
+
+/// The directions one movement control holds down.
+public struct IOSHeldDirections: Equatable {
+    public private(set) var keys: Set<IOSInputKey> = []
+
+    public init() {}
+
+    /// Every arrow is told each time: the router knows which ones are really
+    /// down, also after it let them all go behind the control's back.
+    @MainActor
+    public mutating func hold(_ keys: Set<IOSInputKey>, through router: IOSVirtualInputRouter, source: String) {
+        for key in [IOSInputKey.up, .down, .left, .right] where !keys.contains(key) {
+            router.setPressed(false, key: key, sourceID: "\(source)-\(key.rawValue)")
+        }
+        for key in [IOSInputKey.up, .down, .left, .right] where keys.contains(key) {
+            router.setPressed(true, key: key, sourceID: "\(source)-\(key.rawValue)")
+        }
+        self.keys = keys
+    }
+}
+
+#if DEBUG
+/// Times a touch on its way to the game: `RPGMR_TOUCH_TRACE=1` prints when
+/// iOS saw the finger and when each key left for the engine.
+public enum IOSTouchTrace {
+    private static let isOn = ProcessInfo.processInfo.environment["RPGMR_TOUCH_TRACE"] == "1"
+
+    static func touch(_ time: TimeInterval, _ phase: IOSTouchSurface.Event.Phase) {
+        guard isOn else { return }
+        let late = (ProcessInfo.processInfo.systemUptime - time) * 1000
+        print("RPGMR_TOUCH_TRACE touch=\(phase) late=\(String(format: "%.1f", late)) now=\(Date().timeIntervalSince1970)")
+    }
+
+    static func key(_ event: IOSKeyInputEvent) {
+        guard isOn else { return }
+        print("RPGMR_TOUCH_TRACE key=\(event.key.rawValue) phase=\(event.phase) now=\(Date().timeIntervalSince1970)")
+    }
+}
+#endif
 
 /// Platform-neutral handoff point between SwiftUI controls and SDL events.
 /// The native bridge can install `eventHandler` without the UI linking SDL.
@@ -251,8 +296,8 @@ public final class IOSVirtualInputRouter: ObservableObject {
     public func setPressed(_ pressed: Bool, control: IOSVirtualControl) {
         if pressed {
             guard pressedControls.insert(control).inserted else { return }
-            emitHapticIfEnabled()
             eventHandler?(IOSVirtualInputEvent(control: control, phase: .pressed))
+            emitHapticIfEnabled()
         } else {
             guard pressedControls.remove(control) != nil else { return }
             eventHandler?(IOSVirtualInputEvent(control: control, phase: .released))
@@ -270,7 +315,7 @@ public final class IOSVirtualInputRouter: ObservableObject {
             keySources[key] = sources
             if sources.count == 1 {
                 pressedKeys.insert(key)
-                keyEventHandler?(IOSKeyInputEvent(key: key, phase: .pressed))
+                send(IOSKeyInputEvent(key: key, phase: .pressed))
             }
             emitHapticIfEnabled()
         } else {
@@ -278,7 +323,7 @@ public final class IOSVirtualInputRouter: ObservableObject {
             if sources.isEmpty {
                 keySources.removeValue(forKey: key)
                 pressedKeys.remove(key)
-                keyEventHandler?(IOSKeyInputEvent(key: key, phase: .released))
+                send(IOSKeyInputEvent(key: key, phase: .released))
             } else {
                 keySources[key] = sources
             }
@@ -336,7 +381,7 @@ public final class IOSVirtualInputRouter: ObservableObject {
         pressedKeys.removeAll()
         keySources.removeAll()
         for key in keys {
-            keyEventHandler?(IOSKeyInputEvent(key: key, phase: .released))
+            send(IOSKeyInputEvent(key: key, phase: .released))
         }
     }
 
@@ -346,10 +391,19 @@ public final class IOSVirtualInputRouter: ObservableObject {
         feedbackGenerator = nil
     }
 
+    private func send(_ event: IOSKeyInputEvent) {
+        #if DEBUG
+        IOSTouchTrace.key(event)
+        #endif
+        keyEventHandler?(event)
+    }
+
     private func emitHapticIfEnabled() {
         guard hapticsEnabled else { return }
         let generator = feedbackGenerator ?? UIImpactFeedbackGenerator(style: .light)
         feedbackGenerator = generator
         generator.impactOccurred(intensity: 0.65)
+        // Awake for the next press, which often follows at once.
+        generator.prepare()
     }
 }

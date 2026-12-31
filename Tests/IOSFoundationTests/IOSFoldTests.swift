@@ -28,7 +28,7 @@ final class IOSFoldTests: XCTestCase {
     private func context(_ size: CGSize, isHalfOpen: Bool, game: CGSize, keepsGameClear: Bool = true) -> IOSControlArrangementContext {
         IOSControlArrangementContext(
             container: size, safeArea: EdgeInsets(top: 0, leading: 0, bottom: 34, trailing: 0),
-            gameSize: game, keepsGameClear: keepsGameClear, isPad: false, framesGame: true, hasMagnifierButton: true,
+            gameSize: game, keepsGameClear: keepsGameClear, isPad: false, framesGame: true,
             shape: Self.shape(size, isHalfOpen: isHalfOpen))
     }
 
@@ -36,6 +36,7 @@ final class IOSFoldTests: XCTestCase {
     private func elements(extras: Int, variant: IOSControlLayoutVariant) -> [IOSControlElement] {
         var layout = IOSControlLayout.preset(for: .init(genericXP: .ruby18), variant: variant, includeHostTurbo: true)
         layout.elements.removeAll { $0.slot == .extra }
+        for kind in IOSControlElementKind.hostButtons { layout.setHostButton(kind, visible: true) }
         layout.elements += (0..<extras).map {
             var element = IOSControlElement(kind: .button, label: "\($0)", key: .a, center: .init(x: 0.5, y: 0.5), size: 44)
             element.slot = .extra
@@ -49,7 +50,7 @@ final class IOSFoldTests: XCTestCase {
             CGRect(x: placement.center.x - (placement.width ?? placement.size) / 2, y: placement.center.y - placement.size / 2,
                    width: placement.width ?? placement.size, height: placement.size)
         }
-        for button in [arrangement.pause, arrangement.magnifier] {
+        for button in [arrangement.pause] {
             frames.append(CGRect(x: button.center.x - button.size / 2, y: button.center.y - button.size / 2, width: button.size, height: button.size))
         }
         return frames
@@ -321,7 +322,7 @@ final class IOSFoldTests: XCTestCase {
             for extras in [0, 4, 9] {
                 let context = IOSControlArrangementContext(
                     container: shape.size, safeArea: safe, gameSize: CGSize(width: 512, height: 384), keepsGameClear: true, isPad: false,
-                    framesGame: true, hasMagnifierButton: true, shape: shape)
+                    framesGame: true, shape: shape)
                 let variant: IOSControlLayoutVariant = shape.size.width > shape.size.height ? .phoneLandscape : .phonePortrait
                 for frame in frames(IOSControlArranger.arrange(elements(extras: extras, variant: variant), context: context)) {
                     XCTAssertFalse(frame.intersects(shape.occlusions[0]), "\(shape.size) \(extras): \(frame)")
@@ -336,7 +337,7 @@ final class IOSFoldTests: XCTestCase {
             let variant: IOSControlLayoutVariant = shape.size.width > shape.size.height ? .phoneLandscape : .phonePortrait
             return IOSControlArranger.arrange(elements(extras: 2, variant: variant), context: IOSControlArrangementContext(
                 container: shape.size, safeArea: safe, gameSize: game, keepsGameClear: keepsGameClear, isPad: false,
-                framesGame: true, hasMagnifierButton: true, shape: shape))
+                framesGame: true, shape: shape))
         }
         for game in [CGSize(width: 512, height: 384), CGSize(width: 640, height: 480), CGSize(width: 544, height: 416)] {
             let upright = arrangement(Self.closedUpright, EdgeInsets(top: 0, leading: 0, bottom: 34, trailing: 84), game: game, keepsGameClear: true)
