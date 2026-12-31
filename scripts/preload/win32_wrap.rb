@@ -237,6 +237,14 @@ def get_raw_keystates
 	return $win32KeyStates
 end
 
+# The mouse, asked of the engine itself. The game may have its own
+# Input.press?, which answers by asking Windows for keys: the question would
+# come back here, before that game has its list of keys ready.
+def native_button_pressed?(button)
+	return Input.engine_press?(button) if Input.respond_to?(:engine_press?)
+	Input.press?(button)
+end
+
 def common_keystate(vkey)
 	vkey_name = Scancodes::WIN32INV[vkey]
 
@@ -244,11 +252,11 @@ def common_keystate(vkey)
 	pressed = false
 
 	if vkey_name == :LBUTTON
-		pressed = Input.press?(Input::MOUSELEFT)
+		pressed = native_button_pressed?(Input::MOUSELEFT)
 	elsif vkey_name == :RBUTTON
-		pressed = Input.press?(Input::MOUSERIGHT)
+		pressed = native_button_pressed?(Input::MOUSERIGHT)
 	elsif vkey_name == :MBUTTON
-		pressed = Input.press?(Input::MOUSEMIDDLE)
+		pressed = native_button_pressed?(Input::MOUSEMIDDLE)
 	elsif vkey_name == :SHIFT
 		pressed = double_state(states, :LSHIFT, :RSHIFT)
 	elsif vkey_name == :MENU
