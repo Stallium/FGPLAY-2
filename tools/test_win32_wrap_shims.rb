@@ -130,11 +130,33 @@ module Graphics
   def self.update; end
 
   def self.frame_count
-    0
+    $frame
   end
 end
 
+# Like the engine: each reading of the keys compares them with the one before,
+# so a press counts as new in one reading only.
+$frame = 0
+$finger_down = false
+$held = false
+$new_press = false
+$readings = 0
+def read_keys
+  $readings += 1
+  $new_press = $finger_down && !$held
+  $held = $finger_down
+  nil
+end
+
 module Input
+  def self.update
+    read_keys
+  end
+
+  def self.engine_update
+    read_keys
+  end
+
   def self.raw_key_states
     {}
   end
@@ -663,6 +685,47 @@ check('first press: held, low bit flips', keyboard_byte(0x41), 0x81)
 check('still held: the low bit stays', keyboard_byte(0x41), 0x81)
 $held_keys = []
 check('released: the low bit stays', keyboard_byte(0x41), 0x01)
+
+# A game that asks Windows for a key in every frame of its map, after its own
+# Input.update. The finger may land between the two: the press must still be
+# new for the next Input.update. Reading the keys again for the question used
+# to take it away.
+ASYNC_KEY = api('user32', 'GetAsyncKeyState', 'i', 'i')
+def presses_seen(update)
+  seen = 0
+  10.times do
+    [false, true, true, false].each do |down|
+      $frame += 1
+      Input.__send__(update)
+      seen += 1 if $new_press
+      $finger_down = down
+      ASYNC_KEY.call(0x31)
+    end
+  end
+  seen
+end
+check('no press is lost to a game that also asks Windows', presses_seen(:update), 10)
+check('nor when FGplay reads the keys for the game', presses_seen(:engine_update), 10)
+$readings = 0
+5.times { ASYNC_KEY.call(0x31) }
+check('the same frame is never read twice', $readings, 0)
+$frame += 1
+ASYNC_KEY.call(0x31)
+check('a question before Input.update leaves the reading to it', $readings, 0)
+
+# A menu that never calls Input.update (Africanvs' language selector) lives on
+# those questions: one reading per frame, however many keys it asks for.
+$readings = 0
+6.times do
+  $frame += 1
+  256.times { |code| ASYNC_KEY.call(code) }
+end
+check('a game that only asks Windows gets one reading per frame', $readings, 6)
+# Loading a save can set the counter back; the questions go on being answered.
+$frame = 1
+$readings = 0
+3.times { $frame += 1; ASYNC_KEY.call(0x31) }
+check('also after the frame counter goes back', $readings, 3)
 
 # iOS owns the letters while a text box is open. Opening and closing it is not a press.
 module RunnerRuby18TextInputCompat

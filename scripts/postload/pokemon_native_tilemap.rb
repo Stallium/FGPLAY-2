@@ -10,8 +10,9 @@
 #
 # The decision depends on the scripts, never on the game's name: the source
 # of the SynchronizedTilemap classes must be, line by line, the one this
-# patch was checked against, and no other script may reopen them or
-# TilemapLoader. Anything else keeps the renderer it came with.
+# patch was checked against, no other script may reopen them or
+# TilemapLoader, and the native map must accept everything the loader hands
+# over. Anything else keeps the renderer it came with.
 #
 # Must parse and run on Ruby 1.8.7, 1.9.3 and 3.1.
 
@@ -51,6 +52,21 @@ lambda do
   end
   unless loaders == 1 && checksum == 0xa715013d
     warn(format('fgplay_native_tilemap unavailable (loaders=%d checksum=%08x)', loaders, checksum))
+    next
+  end
+
+  # The loader hands everything it is given over to the renderer. What
+  # CustomTilemap takes and the native map does not is something this game
+  # draws with: Essentials v17 passes the terrain tags, which put reflecting
+  # water below the reflections. The native map would lose that, and the
+  # assignment itself stops the game.
+  handed = TilemapLoader.instance_methods(false).map { |name| name.to_s }
+  missing = handed.select do |name|
+    name =~ /\w=\z/ && CustomTilemap.method_defined?(name) &&
+      !SynchronizedTilemap.method_defined?(name)
+  end
+  unless missing.empty?
+    warn("fgplay_native_tilemap unavailable (the map also needs #{missing.sort.join(', ')})")
     next
   end
   Object.const_set(:FGPLAY_NATIVE_TILEMAP, true)

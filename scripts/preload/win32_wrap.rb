@@ -1027,25 +1027,63 @@ module Win32API_Impl
     # cannot repair that first menu. Keep the native input snapshot in step
     # with Graphics before serving Win32 key-state calls. The frame guard is
     # essential because Africanvs polls as many as 256 virtual keys per update.
+    #
+    # A game that does read its input every frame is left alone. The engine
+    # compares each reading with the one before, so a second one in the same
+    # frame turns a new press into a held key before the game has seen it.
     module NativeInputFrameSync
+      def self.frame
+        return nil unless defined?(Graphics) && Graphics.respond_to?(:frame_count)
+
+        Graphics.frame_count
+      end
+
+      # The game, or FGplay for it, has just read the keys.
+      def self.input_read
+        @input_frame = frame
+      end
+
       def self.sync
-        return unless defined?(Input) && Input.respond_to?(:engine_update)
+        return unless defined?(Input) && Input.respond_to?(:fgplay_read_keys)
 
-        frame = if defined?(Graphics) && Graphics.respond_to?(:frame_count)
-                  Graphics.frame_count
-                else
-                  nil
-                end
-        return if defined?(@last_graphics_frame) &&
-                  @last_graphics_frame == frame
+        now = frame
+        return if defined?(@last_graphics_frame) && @last_graphics_frame == now
+        # Input.update may still be on its way in this frame.
+        return if now && @input_frame && (0..1).include?(now - @input_frame)
 
-        Input.engine_update
-        @last_graphics_frame = frame
+        Input.fgplay_read_keys
+        @last_graphics_frame = now
       rescue StandardError
         # Win32 compatibility calls are deliberately best-effort. If a game
         # reaches this path before Graphics/Input are fully initialized, the
         # next frame retries instead of turning input into a startup failure.
       end
+
+      # Both names of the engine's reading take note of the frame.
+      def self.watch
+        return unless defined?(Input) && Input.respond_to?(:engine_update)
+
+        class << Input
+          unless method_defined?(:fgplay_read_keys)
+            alias_method :fgplay_read_keys, :engine_update
+            def engine_update
+              fgplay_read_keys
+              Win32API_Impl::User32::NativeInputFrameSync.input_read
+              nil
+            end
+
+            if method_defined?(:update)
+              alias_method :fgplay_input_update, :update
+              def update
+                fgplay_input_update
+                Win32API_Impl::User32::NativeInputFrameSync.input_read
+                nil
+              end
+            end
+          end
+        end
+      end
+      watch
     end
 
     class Keybd_event

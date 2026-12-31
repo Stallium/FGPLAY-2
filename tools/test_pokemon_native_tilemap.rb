@@ -133,6 +133,26 @@ check(!play([LOADER, MAPS, "class SynchronizedTilemap\n def tone; end\nend\n"], 
 check(!play([LOADER, MAPS.sub('super', 'nil')], known), 'an edited map was accepted')
 check(!play([LOADER.sub('class TilemapLoader', 'class TilemapLoader2')], known), 'installed without a loader')
 
+# Essentials v17: the loader also hands over the terrain tags, which
+# CustomTilemap uses to draw reflecting water below the reflections. The
+# native map has no such property, so those games keep their own map.
+tags_loader = LOADER.sub("  def setClass(cls)", "  def terrain_tags=(value)\n    " \
+  "(@tilemap.terrain_tags = value rescue nil)\n  end\n\n  def setClass(cls)")
+tags_maps = MAPS.sub("  def disposed?; false; end\n", "  def disposed?; false; end\n  attr_accessor :terrain_tags\n")
+check(tags_loader != LOADER && tags_maps != MAPS, 'the v17 stand-in was not built')
+check(!play([tags_loader, tags_maps], known), 'a loader that hands over terrain tags lost its own map')
+loader = TilemapLoader.new(nil)
+check(loader.tilemap.instance_of?(CustomTilemap), 'terrain tags: another map was chosen')
+begin
+  loader.terrain_tags = [1, 2]
+  check(loader.tilemap.terrain_tags == [1, 2], 'the terrain tags did not reach the map')
+rescue NameError => e
+  check(false, "terrain tags stop the game: #{e.message[0, 60]}")
+end
+check($warnings.join.include?('terrain_tags='), 'no diagnostic about the missing property')
+# A property that no renderer of the game knows does not decide anything.
+check(play([tags_loader, MAPS], known), 'a property nobody draws changed the decision')
+
 # Autotiles: one-frame ones reach the native map, empty slots never do.
 play([LOADER, MAPS], known)
 native = Array.new(7)

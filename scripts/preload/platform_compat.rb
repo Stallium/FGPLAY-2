@@ -3,25 +3,6 @@
 # Auto-loaded before game scripts to ensure compatibility.
 # Game-specific patches live in separate files (e.g. pokemon_compat.rb).
 
-# Ruby 3 keeps Object#id only as a deprecated compatibility entry point and
-# emits one warning per call. Legacy RGSS scripts (notably shadow/sprite
-# caches) use it every frame. Rebinding it to the canonical implementation
-# preserves identity semantics and prevents warning spam; this is a behavior
-# shim, not a stderr filter.
-if RUBY_VERSION >= '1.9'
-  class Object
-    unless method_defined?(:runner_object_id_without_deprecation)
-      # rubocop:disable Style/Alias -- host contract verifies this exact alias_method bridge.
-      alias_method :runner_object_id_without_deprecation, :object_id
-      # rubocop:enable Style/Alias
-
-      def id
-        runner_object_id_without_deprecation
-      end
-    end
-  end
-end
-
 begin
   require 'zlib'
 rescue LoadError
@@ -70,6 +51,37 @@ end
 # global: Scripts/ios-engine/test-fgplay-launch-flags.py extracts the flag
 # block up to it.
 $joiplay = FGPLAY_LAUNCH_FLAGS['joiplay'] != '0'
+
+# Object#id and Object#type belong to Ruby 1.8, where every object answers
+# them. Games made for it call them each frame (sprite and shadow caches), so
+# `id` goes straight to the canonical implementation: same identity, and no
+# deprecation warning per call. This is a behavior shim, not a stderr filter.
+#
+# Later Rubies leave both names to the game, and its scripts may count on it:
+# `entry.respond_to?(:id) ? entry.id : entry` tells a data entry from its
+# identifier, and a symbol that answers yes turns into a number. The host
+# writes `objectID=0` for a game whose own Ruby is one of those.
+if RUBY_VERSION >= '1.9'
+  if FGPLAY_LAUNCH_FLAGS['objectID'] == '0'
+    [Object, Kernel].each do |owner|
+      [:id, :type].each do |name|
+        owner.send(:remove_method, name) if owner.instance_methods(false).include?(name)
+      end
+    end
+  else
+    class Object
+      unless method_defined?(:runner_object_id_without_deprecation)
+        # rubocop:disable Style/Alias -- host contract verifies this exact alias_method bridge.
+        alias_method :runner_object_id_without_deprecation, :object_id
+        # rubocop:enable Style/Alias
+
+        def id
+          runner_object_id_without_deprecation
+        end
+      end
+    end
+  end
+end
 
 # --- Thread.critical / Thread.critical= no-op shims (Ruby 1.9+) ---
 # Ruby 1.8 had `Thread.critical` and `Thread.critical=` to disable

@@ -46,6 +46,9 @@
 #include "graphics.h"
 #include "system.h"
 #include "util/util.h"
+#ifdef __APPLE__
+#include "util/webp-picture.h"
+#endif
 
 #include "debugwriter.h"
 
@@ -496,6 +499,10 @@ struct BitmapOpenHandler : FileSystem::OpenHandler
                 delete gif_data;
                 return false;
             }
+#ifdef __APPLE__
+        } else if (isWebPPicture(ops)) {
+            surface = loadWebPPicture(ops);
+#endif
         } else {
             surface = IMG_LoadTyped_RW(&ops, 1, ext);
         }
