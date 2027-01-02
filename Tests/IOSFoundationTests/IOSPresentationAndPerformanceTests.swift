@@ -7,6 +7,61 @@ import XCTest
 
 @MainActor
 final class IOSPresentationAndPerformanceTests: XCTestCase {
+    func testSticklessPhysicalGamepadPreservesButtonAndTriggerIdentities() throws {
+        let inputs: [(String, ControllerInputSource)] = [
+            (GCInputButtonA, .button(index: 0)),
+            (GCInputButtonB, .button(index: 1)),
+            (GCInputButtonX, .button(index: 2)),
+            (GCInputButtonY, .button(index: 3)),
+            (GCInputButtonOptions, .button(index: 4)),
+            (GCInputButtonMenu, .button(index: 6)),
+            (GCInputLeftShoulder, .button(index: 9)),
+            (GCInputRightShoulder, .button(index: 10)),
+            (GCInputLeftTrigger, .axis(index: 4, direction: .positive,
+                                       deadZone: 0.2, threshold: 0.5, inverted: false)),
+            (GCInputRightTrigger, IOSGameControllerManager.defaultFastForwardSource)
+        ]
+        var buttons = Dictionary(uniqueKeysWithValues: inputs.map { ($0.0, Float(0)) })
+        for (name, source) in inputs {
+            buttons[name] = 1
+            let pressed = try XCTUnwrap(IOSGameControllerManager.nonExtendedGamepadValues(
+                buttonValue: { buttons[$0] },
+                directionPad: (false, false, false, false)
+            ))
+            XCTAssertEqual(pressed.filter { $0.value >= 0.5 }.map(\.key), [source], name)
+            buttons[name] = 0
+            let released = try XCTUnwrap(IOSGameControllerManager.nonExtendedGamepadValues(
+                buttonValue: { buttons[$0] },
+                directionPad: (false, false, false, false)
+            ))
+            XCTAssertTrue(released.values.allSatisfy { $0 == 0 }, name)
+            XCTAssertNil(released[.button(index: 7)])
+        }
+
+        let diagonal = try XCTUnwrap(IOSGameControllerManager.nonExtendedGamepadValues(
+            buttonValue: { buttons[$0] },
+            directionPad: (true, false, true, false)
+        ))
+        XCTAssertEqual(diagonal[.hat(index: 0, direction: .negative)], 1)
+        XCTAssertEqual(diagonal[.hat(index: 1, direction: .negative)], 1)
+        XCTAssertEqual(diagonal[.hat(index: 0, direction: .positive)], 0)
+        XCTAssertEqual(diagonal[.hat(index: 1, direction: .positive)], 0)
+    }
+
+    func testMicroOnlyRemoteDoesNotUsePhysicalGamepadFallback() {
+        let buttons: [String: Float] = [
+            GCInputButtonA: 1, GCInputButtonX: 0, GCInputButtonMenu: 0
+        ]
+        XCTAssertNil(IOSGameControllerManager.nonExtendedGamepadValues(
+            buttonValue: { buttons[$0] },
+            directionPad: (false, false, false, false)
+        ))
+        XCTAssertNil(IOSGameControllerManager.nonExtendedGamepadValues(
+            buttonValue: { _ in 0 },
+            directionPad: nil
+        ))
+    }
+
     func testControllerPollingSleepsWithoutDeviceAndWakesOnConnect()
         async throws {
         let harness = try ControllerPollingHarness()
