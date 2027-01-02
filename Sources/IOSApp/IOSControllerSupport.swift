@@ -968,6 +968,8 @@ final class IOSGameControllerManager: ObservableObject {
             values[.hat(index: 0, direction: .positive)] = pad.dpad.right.isPressed ? 1 : 0
             values[.hat(index: 1, direction: .negative)] = pad.dpad.up.isPressed ? 1 : 0
             values[.hat(index: 1, direction: .positive)] = pad.dpad.down.isPressed ? 1 : 0
+        } else if let physical = nonExtendedGamepadValues(for: controller.physicalInputProfile) {
+            return physical
         } else if let pad = controller.microGamepad {
             button(0, pad.buttonA.value)
             button(2, pad.buttonX.value)
@@ -977,6 +979,95 @@ final class IOSGameControllerManager: ObservableObject {
             values[.hat(index: 1, direction: .negative)] = pad.dpad.up.isPressed ? 1 : 0
             values[.hat(index: 1, direction: .positive)] = pad.dpad.down.isPressed ? 1 : 0
         }
+        return values
+    }
+
+    /// Stickless gamepads can expose all of their buttons in the physical
+    /// profile without providing an extended profile. Read these before the
+    /// limited micro profile, but keep the existing Siri Remote behavior.
+    private static func nonExtendedGamepadValues(
+        for profile: GCPhysicalInputProfile
+    ) -> [ControllerInputSource: Double]? {
+        let buttons = profile.buttons
+        let pads = profile.dpads
+        var dpad = pads[GCInputDirectionPad]
+        if #available(iOS 17.4, *), dpad == nil {
+            dpad = pads[GCInputDirectionalDpad]
+        }
+
+        return nonExtendedGamepadValues(
+            buttonValue: { buttons[$0]?.value },
+            directionPad: dpad.map {
+                (left: $0.left.isPressed, right: $0.right.isPressed,
+                 up: $0.up.isPressed, down: $0.down.isPressed)
+            },
+            leftStick: pads[GCInputLeftThumbstick].map {
+                (x: $0.xAxis.value, y: $0.yAxis.value)
+            },
+            rightStick: pads[GCInputRightThumbstick].map {
+                (x: $0.xAxis.value, y: $0.yAxis.value)
+            }
+        )
+    }
+
+    // Preserve the physical identities used by the extended profile and saved
+    // bindings. Optional controls are absent rather than given synthetic IDs.
+    static func nonExtendedGamepadValues(
+        buttonValue: (String) -> Float?,
+        directionPad: (left: Bool, right: Bool, up: Bool, down: Bool)?,
+        leftStick: (x: Float, y: Float)? = nil,
+        rightStick: (x: Float, y: Float)? = nil
+    ) -> [ControllerInputSource: Double]? {
+        // A/B + D-pad distinguishes a gamepad from a micro-only Siri Remote.
+        guard buttonValue(GCInputButtonA) != nil,
+              buttonValue(GCInputButtonB) != nil,
+              let directionPad else { return nil }
+
+        var values: [ControllerInputSource: Double] = [:]
+        let buttonIndices: [(String, Int)] = [
+            (GCInputButtonA, 0), (GCInputButtonB, 1),
+            (GCInputButtonX, 2), (GCInputButtonY, 3),
+            (GCInputButtonOptions, 4), (GCInputButtonMenu, 6),
+            (GCInputLeftThumbstickButton, 7), (GCInputRightThumbstickButton, 8),
+            (GCInputLeftShoulder, 9), (GCInputRightShoulder, 10)
+        ]
+        for (name, index) in buttonIndices {
+            if let value = buttonValue(name) {
+                values[.button(index: index)] = Double(value)
+            }
+        }
+
+        func axis(_ index: Int, _ negative: Float, _ positive: Float) {
+            for (direction, value) in [
+                (ControllerAxisDirection.negative, negative), (.positive, positive)
+            ] {
+                values[.axis(
+                    index: index,
+                    direction: direction,
+                    deadZone: 0.2,
+                    threshold: 0.5,
+                    inverted: false
+                )] = Double(max(0, value))
+            }
+        }
+        if let leftStick {
+            axis(0, -leftStick.x, leftStick.x)
+            axis(1, leftStick.y, -leftStick.y)
+        }
+        if let rightStick {
+            axis(2, -rightStick.x, rightStick.x)
+            axis(3, rightStick.y, -rightStick.y)
+        }
+        if let leftTrigger = buttonValue(GCInputLeftTrigger) {
+            axis(4, 0, leftTrigger)
+        }
+        if let rightTrigger = buttonValue(GCInputRightTrigger) {
+            axis(5, 0, rightTrigger)
+        }
+        values[.hat(index: 0, direction: .negative)] = directionPad.left ? 1 : 0
+        values[.hat(index: 0, direction: .positive)] = directionPad.right ? 1 : 0
+        values[.hat(index: 1, direction: .negative)] = directionPad.up ? 1 : 0
+        values[.hat(index: 1, direction: .positive)] = directionPad.down ? 1 : 0
         return values
     }
 
